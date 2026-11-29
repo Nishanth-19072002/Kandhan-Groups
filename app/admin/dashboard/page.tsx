@@ -29,24 +29,32 @@ export default async function AdminDashboardPage() {
 
   // Fetch all dashboard metrics concurrently to eliminate database waterfall latency
   const [
-    [enquiriesCount],
-    [activeProjectsCount],
-    [quotationsCount],
-    [confirmedQuotesCount],
-    [salesTotals],
-    [purchaseTotals],
-    recentEnquiries,
+    [enquiriesCount = { count: 0 }] = [{ count: 0 }],
+    [activeProjectsCount = { count: 0 }] = [{ count: 0 }],
+    [quotationsCount = { count: 0 }] = [{ count: 0 }],
+    [confirmedQuotesCount = { count: 0 }] = [{ count: 0 }],
+    [salesTotals = { totalSales: 0, outputGst: 0 }] = [{ totalSales: 0, outputGst: 0 }],
+    [purchaseTotals = { totalPurchases: 0, inputItc: 0 }] = [{ totalPurchases: 0, inputItc: 0 }],
+    recentEnquiries = [],
   ] = await Promise.all([
-    db.select({ count: sql<number>`count(*)` }).from(enquiries),
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(enquiries)
+      .catch(() => [{ count: 0 }]),
     db
       .select({ count: sql<number>`count(*)` })
       .from(orderConfirmations)
-      .where(eq(orderConfirmations.status, "ACTIVE")),
-    db.select({ count: sql<number>`count(*)` }).from(quotations),
+      .where(eq(orderConfirmations.status, "ACTIVE"))
+      .catch(() => [{ count: 0 }]),
     db
       .select({ count: sql<number>`count(*)` })
       .from(quotations)
-      .where(eq(quotations.status, "CONFIRMED")),
+      .catch(() => [{ count: 0 }]),
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(quotations)
+      .where(eq(quotations.status, "CONFIRMED"))
+      .catch(() => [{ count: 0 }]),
     isFinanceUser
       ? db
           .select({
@@ -55,6 +63,7 @@ export default async function AdminDashboardPage() {
           })
           .from(salesInvoices)
           .where(and(ne(salesInvoices.invoiceType, "PROFORMA"), eq(salesInvoices.status, "ACTIVE")))
+          .catch(() => [{ totalSales: 0, outputGst: 0 }])
       : Promise.resolve([{ totalSales: 0, outputGst: 0 }]),
     isFinanceUser
       ? db
@@ -64,6 +73,7 @@ export default async function AdminDashboardPage() {
           })
           .from(purchaseBills)
           .where(eq(purchaseBills.itcEligibility, "ELIGIBLE"))
+          .catch(() => [{ totalPurchases: 0, inputItc: 0 }])
       : Promise.resolve([{ totalPurchases: 0, inputItc: 0 }]),
     db
       .select({
@@ -78,7 +88,8 @@ export default async function AdminDashboardPage() {
       .from(enquiries)
       .innerJoin(clients, eq(enquiries.clientId, clients.id))
       .orderBy(desc(enquiries.createdAt))
-      .limit(5),
+      .limit(5)
+      .catch(() => []),
   ]);
 
   const netGstLiability = Math.max(0, (salesTotals?.outputGst || 0) - (purchaseTotals?.inputItc || 0));
