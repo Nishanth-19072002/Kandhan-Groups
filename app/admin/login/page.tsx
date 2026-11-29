@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
-import { HardHat, Lock, User, ArrowRight, AlertCircle, ShieldCheck } from "lucide-react";
+import {
+  Lock,
+  User,
+  AlertCircle,
+  ShieldCheck,
+} from "lucide-react";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -140,7 +145,6 @@ export default function AdminLoginPage() {
               className="w-full mt-2 py-3 px-4 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/25 transition-all cursor-pointer disabled:opacity-50"
             >
               {loading ? "Verifying Credentials..." : "Access Business Suite"}
-              <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 

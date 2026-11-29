@@ -43,3 +43,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+backups/
+/.next-qa/
+
+# local dev uploads (production files live in Vercel Blob)
+public/uploads/*
+!public/uploads/.gitkeep

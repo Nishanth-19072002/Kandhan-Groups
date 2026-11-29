@@ -4,13 +4,12 @@ import { db } from "./db";
 import { users } from "./db/schema";
 import { eq } from "drizzle-orm";
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.ADMIN_JWT_SECRET || "kandhan-groups-super-secret-jwt-key-2026"
-);
+import { getJwtSecret } from "./jwtSecret";
+import type { UserRole } from "./permissions";
 
 export const COOKIE_NAME = "kg_admin_session";
 
-export type UserRole = "SUPER_ADMIN" | "SITE_ENGINEER" | "ACCOUNTANT";
+export type { UserRole };
 
 export interface SessionPayload {
   userId: string;
@@ -25,13 +24,13 @@ export async function signSession(payload: SessionPayload): Promise<string> {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 }
 
 // Verify JWT token
 export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSecret());
     return payload as unknown as SessionPayload;
   } catch {
     return null;

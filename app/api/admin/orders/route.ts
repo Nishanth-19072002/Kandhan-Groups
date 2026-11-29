@@ -1,8 +1,9 @@
+import { attachmentSummary } from "@/lib/server/services/attachments";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { orderConfirmations, clients, quotations, users } from "@/lib/db/schema";
+import { orderConfirmations, clients, quotations, users, enquiries } from "@/lib/db/schema";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql } from "drizzle-orm";
 
 export async function GET() {
   const user = await getAuthenticatedUser();
@@ -18,7 +19,6 @@ export async function GET() {
         clientPoReference: orderConfirmations.clientPoReference,
         agreedContractValue: orderConfirmations.agreedContractValue,
         advanceAgreed: orderConfirmations.advanceAgreed,
-        signedContractUrl: orderConfirmations.signedContractUrl,
         contractTerms: orderConfirmations.contractTerms,
         bankAccountId: orderConfirmations.bankAccountId,
         startDate: orderConfirmations.startDate,
@@ -32,14 +32,32 @@ export async function GET() {
         quotationId: quotations.id,
         quoteNumber: quotations.quoteNumber,
         engineerName: users.name,
+        enquiryId: quotations.enquiryId,
+        clientCode: clients.clientCode,
+        // Ex-GST value of the agreed contract (what tax invoices are raised against)
+        contractTaxable: sql<number>`(SELECT round(${orderConfirmations.agreedContractValue} / (1 + r.gst_rate / 100.0), 2) FROM quotation_revisions r WHERE r.id = ${orderConfirmations.confirmedRevisionId})`,
+        gstRate: sql<number>`(SELECT r.gst_rate FROM quotation_revisions r WHERE r.id = ${orderConfirmations.confirmedRevisionId})`,
+        invoicedTaxable: sql<number>`(SELECT coalesce(sum(i.taxable_value), 0) FROM sales_invoices i WHERE i.order_confirmation_id = ${orderConfirmations.id} AND i.status = 'ACTIVE' AND i.invoice_type <> 'PROFORMA')`,
       })
       .from(orderConfirmations)
-      .innerJoin(clients, eq(orderConfirmations.clientId, clients.id))
       .innerJoin(quotations, eq(orderConfirmations.quotationId, quotations.id))
+      .innerJoin(enquiries, eq(quotations.enquiryId, enquiries.id))
+      .innerJoin(clients, eq(enquiries.clientId, clients.id))
       .leftJoin(users, eq(orderConfirmations.assignedEngineerId, users.id))
       .orderBy(desc(orderConfirmations.createdAt));
 
-    return NextResponse.json({ orders: list });
+    const files = await attachmentSummary("ORDER", list.map((o) => o.id));
+    const pos = await attachmentSummary("ORDER", list.map((o) => o.id), ["CLIENT_PO", "CONTRACT"]);
+    return NextResponse.json({
+      orders: list.map((o) => {
+        const po = pos.get(o.id);
+        return {
+          ...o,
+          attachmentCount: files.get(o.id)?.count || 0,
+          poFileUrl: po?.latestId ? `/api/admin/attachments/${po.latestId}/file` : null,
+        };
+      }),
+    });
   } catch (error) {
     console.error("Fetch orders error:", error);
     return NextResponse.json({ error: "Failed to fetch orders" }, { status: 500 });

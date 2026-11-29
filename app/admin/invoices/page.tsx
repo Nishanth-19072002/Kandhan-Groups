@@ -1,28 +1,20 @@
 "use client";
 
+import RowMenu from "@/components/admin/RowMenu";
 import { useEffect, useState, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
+import { computeTax } from "@/lib/tax";
 import {
   Receipt,
-  Plus,
   Search,
-  Printer,
-  CheckCircle2,
-  Clock,
-  AlertCircle,
   X,
   CreditCard,
   Building,
-  Calendar,
-  FileCheck2,
   Edit3,
-  Trash2,
-  Eye,
   RefreshCw,
   AlertTriangle,
   FileText,
   Landmark,
-  ShieldCheck,
 } from "lucide-react";
 
 interface InvoiceItem {
@@ -40,6 +32,8 @@ interface InvoiceItem {
   amountPaid: number;
   balanceAmount: number;
   paymentStatus: string;
+  status?: "ACTIVE" | "CANCELLED";
+  cancelReason?: string | null;
   notes: string | null;
   createdAt: string;
   clientId: string;
@@ -107,6 +101,17 @@ export default function InvoicesPage() {
 
   // View / Print Modal
   const [printInvoice, setPrintInvoice] = useState<InvoiceItem | null>(null);
+  const [letterhead, setLetterhead] = useState<{
+    company: { companyName: string; address: string | null; phone: string | null; email: string | null; gstin: string | null; pan: string | null; defaultSacCode: string };
+    bank: { bankName: string; accountHolderName: string; accountNumber: string; ifscCode: string; branch: string | null; upiId: string | null } | null;
+  } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/admin/company")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setLetterhead(d))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchInvoices();
@@ -132,14 +137,19 @@ export default function InvoicesPage() {
     const ord = ordersList.find((o) => o.id === selectedOrderId);
     if (ord) {
       if (ord.clientId) setSelectedClientId(ord.clientId);
+      const rate = Number(ord.gstRate ?? gstRate) || 0;
+      if (rate !== gstRate) setGstRate(rate);
+      // Amounts on a work order include GST; an invoice's taxable value must not.
       if (invoiceType === "PROFORMA") {
-        const advPct = ord.advancePaymentPercentage || 25;
-        const advVal = Math.round((ord.agreedContractValue * advPct) / 100);
-        setTaxableValue(String(advVal));
-        setNotes(`Advance Mobilization Payment (${advPct}%) against Work Order ${ord.orderNumber}`);
+        const advanceInclGst = Number(ord.advanceAgreed) || 0;
+        const advTaxable = Math.round((advanceInclGst / (1 + rate / 100)) * 100) / 100;
+        setTaxableValue(advTaxable ? String(advTaxable) : "");
+        setNotes(`Advance against Work Order ${ord.orderNumber}`);
       } else {
-        setTaxableValue(String(ord.agreedContractValue));
-        setNotes(`Stage / Milestone progress billing against Work Order ${ord.orderNumber}`);
+        const contractTaxable = Number(ord.contractTaxable ?? 0);
+        const remaining = Math.max(0, Math.round((contractTaxable - Number(ord.invoicedTaxable || 0)) * 100) / 100);
+        setTaxableValue(remaining ? String(remaining) : "");
+        setNotes(`Stage / milestone billing against Work Order ${ord.orderNumber} (remaining ex-GST: ₹${remaining.toLocaleString("en-IN")})`);
       }
     }
   }, [selectedOrderId, ordersList, invoiceType]);
@@ -287,12 +297,13 @@ export default function InvoicesPage() {
         method: "DELETE",
       });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setDeleteModalOpen(false);
         setInvoiceToDelete(null);
         fetchInvoices();
       } else {
-        alert("Failed to delete invoice");
+        alert(data.error || "Failed to cancel invoice");
       }
     } catch (err) {
       console.error(err);
@@ -327,6 +338,9 @@ export default function InvoicesPage() {
         setReferenceNumber("");
         setPaymentNotes("");
         fetchInvoices();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || "Failed to record payment");
       }
     } catch (err) {
       console.error(err);
@@ -336,8 +350,10 @@ export default function InvoicesPage() {
   }
 
   const numTaxable = Number(taxableValue) || 0;
-  const numGst = Math.round(numTaxable * (gstRate / 100));
-  const numTotal = Math.round(numTaxable + numGst);
+  // Same calculator the server uses, so the preview always matches the saved invoice
+  const previewTax = computeTax(numTaxable, gstRate, isInterState);
+  const numGst = previewTax.totalTax;
+  const numTotal = previewTax.grandTotal;
 
   const editNumTaxable = Number(editTaxableValue) || 0;
   const editNumGst = Math.round(editNumTaxable * (editGstRate / 100));
@@ -376,8 +392,7 @@ export default function InvoicesPage() {
             className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900 shadow-xs transition cursor-pointer"
             title="Refresh List"
           >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          Refresh</button>
           <button
             suppressHydrationWarning
             onClick={() => {
@@ -386,7 +401,6 @@ export default function InvoicesPage() {
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition cursor-pointer"
           >
-            <FileText className="w-4 h-4" />
             Issue Proforma (PI)
           </button>
           <button
@@ -397,7 +411,6 @@ export default function InvoicesPage() {
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs shadow-lg shadow-cyan-600/20 transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
             Generate Tax Invoice
           </button>
         </div>
@@ -555,7 +568,7 @@ export default function InvoicesPage() {
 
                     {/* GST */}
                     <td className="py-3.5 px-3 text-right text-slate-500">
-                      ₹{Math.round(inv.cgstAmount + inv.sgstAmount + inv.igstAmount).toLocaleString("en-IN")}
+                      ₹{(Math.round((inv.cgstAmount + inv.sgstAmount + inv.igstAmount) * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
 
                     {/* Total Amount */}
@@ -577,67 +590,45 @@ export default function InvoicesPage() {
                     <td className="py-3.5 px-3 text-center">
                       <span
                         className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                          inv.paymentStatus === "PAID"
+                          inv.status === "CANCELLED"
+                            ? "bg-slate-100 text-slate-500 border-slate-300 line-through"
+                            : inv.paymentStatus === "PAID"
                             ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                             : inv.paymentStatus === "PARTIAL"
                             ? "bg-amber-50 text-amber-800 border-amber-200"
                             : "bg-rose-50 text-rose-800 border-rose-200"
                         }`}
                       >
-                        {inv.paymentStatus}
+                        {inv.status === "CANCELLED" ? "CANCELLED" : inv.paymentStatus}
                       </span>
                     </td>
 
-                    {/* Actions: View/Print, Record Payment, Edit, Delete */}
+                    {/* Actions */}
                     <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {/* View / Print PDF */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => setPrintInvoice(inv)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition cursor-pointer"
-                          title="View / Print Document"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-cyan-600" />
-                        </button>
-
-                        {/* Record Payment */}
-                        {inv.paymentStatus !== "PAID" && (
-                          <button
-                            suppressHydrationWarning
-                            onClick={() => {
+                      <RowMenu
+                        items={[
+                          { label: "View / print", onClick: () => setPrintInvoice(inv) },
+                          {
+                            label: "Record payment",
+                            hidden: inv.paymentStatus === "PAID" || inv.status === "CANCELLED",
+                            onClick: () => {
                               setActiveInvoice(inv);
                               setPaymentAmount(String(inv.balanceAmount));
                               setPaymentModalOpen(true);
-                            }}
-                            className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition cursor-pointer"
-                            title="Record Client Payment"
-                          >
-                            <CreditCard className="w-3.5 h-3.5 text-emerald-600" />
-                          </button>
-                        )}
-
-                        {/* Edit Invoice */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openEditModal(inv)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition cursor-pointer"
-                          title="Edit Document"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                        </button>
-
-                        {/* Delete Invoice */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openDeleteModal(inv)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition cursor-pointer"
-                          title="Delete Document"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                            },
+                          },
+                          { label: "View full details", href: `/admin/file?type=INVOICE&id=${inv.id}`, hidden: !inv.orderNumber },
+                          { label: "Edit", onClick: () => openEditModal(inv), hidden: inv.status === "CANCELLED", separator: true },
+                          {
+                            label: inv.invoiceType === "PROFORMA" ? "Delete proforma" : "Cancel invoice",
+                            onClick: () => openDeleteModal(inv),
+                            danger: true,
+                            hidden: inv.status === "CANCELLED",
+                          },
+                        ]}
+                      />
                     </td>
+
                   </tr>
                 ))}
               </tbody>
@@ -662,8 +653,7 @@ export default function InvoicesPage() {
                 onClick={() => setEditModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
@@ -791,13 +781,13 @@ export default function InvoicesPage() {
                 <AlertTriangle className="w-5 h-5 text-rose-600" />
               </div>
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">Delete Document</h3>
-                <p className="text-xs text-slate-500">All recorded payments will also be erased.</p>
+                <h3 className="text-base font-extrabold text-slate-900">Cancel Document</h3>
+                <p className="text-xs text-slate-500">Tax invoices stay on record as CANCELLED (GST rule). Unpaid proformas are removed.</p>
               </div>
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed mb-4">
-              Are you sure you want to delete Document{" "}
+              Are you sure you want to cancel Document{" "}
               <span className="font-mono font-bold text-slate-900">{invoiceToDelete.invoiceNumber}</span> for{" "}
               <span className="font-extrabold text-slate-900">{invoiceToDelete.clientName}</span>?
             </p>
@@ -818,7 +808,7 @@ export default function InvoicesPage() {
                 disabled={deleting}
                 className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/20 cursor-pointer disabled:opacity-50"
               >
-                {deleting ? "Deleting..." : "Yes, Delete Document"}
+                {deleting ? "Cancelling..." : "Yes, Cancel Document"}
               </button>
             </div>
           </div>
@@ -850,8 +840,7 @@ export default function InvoicesPage() {
                 onClick={() => setCreateModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             {/* Document Type Switcher */}
@@ -865,7 +854,6 @@ export default function InvoicesPage() {
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <FileText className="w-3.5 h-3.5 text-amber-500" />
                 Proforma Invoice (PI)
               </button>
               <button suppressHydrationWarning
@@ -877,7 +865,6 @@ export default function InvoicesPage() {
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <Receipt className="w-3.5 h-3.5 text-cyan-600" />
                 GST Tax Invoice (Official)
               </button>
             </div>
@@ -885,18 +872,19 @@ export default function InvoicesPage() {
             <form onSubmit={handleCreateInvoice} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Linked Work Order / Confirmed Project
+                  Work Order *
                 </label>
                 <select
                   suppressHydrationWarning
+                  required
                   value={selectedOrderId}
                   onChange={(e) => setSelectedOrderId(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
                 >
-                  <option value="">-- No linked work order (Direct billing) --</option>
+                  <option value="" disabled>-- Select the confirmed work order --</option>
                   {ordersList.map((o) => (
                     <option key={o.id} value={o.id}>
-                      {o.orderNumber} — {o.clientName} (₹{o.agreedContractValue.toLocaleString("en-IN")}, Adv: {o.advancePaymentPercentage || 25}%)
+                      {o.orderNumber} — {o.clientName} (contract ₹{o.agreedContractValue.toLocaleString("en-IN")} incl. GST · left to bill ₹{Math.max(0, (o.contractTaxable || 0) - (o.invoicedTaxable || 0)).toLocaleString("en-IN")} ex-GST)
                     </option>
                   ))}
                 </select>
@@ -904,13 +892,13 @@ export default function InvoicesPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Client Profile *
+                  Client (from work order)
                 </label>
                 <select
                   suppressHydrationWarning
                   value={selectedClientId}
-                  onChange={(e) => setSelectedClientId(e.target.value)}
-                  required
+                  disabled
+                  title="The client always comes from the work order"
                   className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
                 >
                   {clientsList.map((c) => (
@@ -1052,8 +1040,7 @@ export default function InvoicesPage() {
                 onClick={() => setPaymentModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <div className="p-3 mb-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs space-y-1">
@@ -1178,15 +1165,14 @@ export default function InvoicesPage() {
                   onClick={() => window.print()}
                   className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
-                  <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+                   Print / Save PDF
                 </button>
                 <button
                   suppressHydrationWarning
                   onClick={() => setPrintInvoice(null)}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
                 >
-                  <X className="w-5 h-5" />
-                </button>
+                Close</button>
               </div>
             </div>
 
@@ -1194,17 +1180,20 @@ export default function InvoicesPage() {
             <div className="p-8 md:p-12 overflow-y-auto flex-1 font-sans text-xs bg-white text-slate-900">
               {/* Letterhead Top Banner */}
               <div className="flex items-start justify-between border-b-2 border-slate-900 pb-5 mb-6">
-                <div>
-                  <h1 className="text-2xl font-black tracking-tight text-slate-950">KANDHAN GROUPS</h1>
-                  <p className="text-[10px] uppercase tracking-widest text-amber-700 font-extrabold mt-0.5">
-                    Infrastructure • Civil Engineering • PMC & Turnkey Solutions
-                  </p>
+                <div className="flex items-start gap-4">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/logo.png" alt="" className="w-16 h-16 object-contain shrink-0" />
+                  <div>
+                  <h1 className="text-2xl font-black tracking-tight text-slate-950">{(letterhead?.company.companyName || "Kandhan Groups").toUpperCase()}</h1>
                   <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    Corporate Office: Erode / Coimbatore, Tamil Nadu, India<br />
-                    Phone: +91 94432 12345 • Email: projects@kandhangroups.com
+                    {letterhead?.company.address || "Address not set (Company Settings)"}<br />
+                    {letterhead?.company.phone && <>Phone: {letterhead.company.phone}</>}
+                    {letterhead?.company.phone && letterhead?.company.email && " • "}
+                    {letterhead?.company.email && <>Email: {letterhead.company.email}</>}
                   </p>
                   <div className="inline-block mt-2 px-2.5 py-0.5 bg-slate-100 rounded text-[10px] font-mono font-bold text-slate-800 border border-slate-300">
-                    GSTIN: 33AAAAA0000A1Z5 • PAN: ABCDE1234F
+                    GSTIN: {letterhead?.company.gstin || "— not set —"}{letterhead?.company.pan ? ` • PAN: ${letterhead.company.pan}` : ""}
+                  </div>
                   </div>
                 </div>
 
@@ -1216,7 +1205,7 @@ export default function InvoicesPage() {
                   }`}>
                     {printInvoice.invoiceType === "PROFORMA"
                       ? "PROFORMA INVOICE (DEMAND NOTE)"
-                      : "GST TAX INVOICE (SAC 9954)"}
+                      : `GST TAX INVOICE (SAC ${letterhead?.company.defaultSacCode || "9954"})`}
                   </div>
                   <div className="text-lg font-black font-mono text-slate-950">{printInvoice.invoiceNumber}</div>
                   <div className="text-slate-600 text-[11px] mt-1 font-semibold">Date: {printInvoice.invoiceDate}</div>
@@ -1303,23 +1292,23 @@ export default function InvoicesPage() {
                   </div>
                   <div className="text-[11px] flex justify-between">
                     <span className="text-slate-500">Beneficiary:</span>
-                    <span className="font-bold text-slate-950">KANDHAN GROUPS</span>
+                    <span className="font-bold text-slate-950">{letterhead?.bank?.accountHolderName || letterhead?.company.companyName || "— not set —"}</span>
                   </div>
                   <div className="text-[11px] flex justify-between">
                     <span className="text-slate-500">Bank Name:</span>
-                    <span className="font-semibold text-slate-900">HDFC Bank Limited</span>
+                    <span className="font-semibold text-slate-900">{letterhead?.bank?.bankName || "— not set —"}</span>
                   </div>
                   <div className="text-[11px] flex justify-between">
                     <span className="text-slate-500">Account Number:</span>
-                    <span className="font-mono font-bold text-slate-950">50200088923412 (Current A/C)</span>
+                    <span className="font-mono font-bold text-slate-950">{letterhead?.bank?.accountNumber || "— not set —"}</span>
                   </div>
                   <div className="text-[11px] flex justify-between">
                     <span className="text-slate-500">IFSC Code:</span>
-                    <span className="font-mono font-bold text-slate-950">HDFC0001234</span>
+                    <span className="font-mono font-bold text-slate-950">{letterhead?.bank?.ifscCode || "— not set —"}</span>
                   </div>
                   <div className="text-[11px] flex justify-between">
                     <span className="text-slate-500">Branch:</span>
-                    <span className="font-semibold text-slate-900">Erode Main Branch</span>
+                    <span className="font-semibold text-slate-900">{letterhead?.bank?.branch || "—"}</span>
                   </div>
                 </div>
 
@@ -1329,14 +1318,32 @@ export default function InvoicesPage() {
                     <span>Taxable Value:</span>
                     <span className="font-semibold text-slate-900">₹{printInvoice.taxableValue.toLocaleString("en-IN")}</span>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>CGST (9.0%):</span>
-                    <span className="font-semibold text-slate-900">₹{printInvoice.cgstAmount.toLocaleString("en-IN")}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>SGST (9.0%):</span>
-                    <span className="font-semibold text-slate-900">₹{printInvoice.sgstAmount.toLocaleString("en-IN")}</span>
-                  </div>
+                  {printInvoice.igstAmount > 0 ? (
+                    <div className="flex justify-between text-slate-600">
+                      <span>IGST ({printInvoice.gstRate}%):</span>
+                      <span className="font-semibold text-slate-900">₹{printInvoice.igstAmount.toLocaleString("en-IN")}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between text-slate-600">
+                        <span>CGST ({printInvoice.gstRate / 2}%):</span>
+                        <span className="font-semibold text-slate-900">₹{printInvoice.cgstAmount.toLocaleString("en-IN")}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>SGST ({printInvoice.gstRate / 2}%):</span>
+                        <span className="font-semibold text-slate-900">₹{printInvoice.sgstAmount.toLocaleString("en-IN")}</span>
+                      </div>
+                    </>
+                  )}
+                  {(() => {
+                    const ro = Math.round((printInvoice.totalInvoiceAmount - printInvoice.taxableValue - printInvoice.cgstAmount - printInvoice.sgstAmount - printInvoice.igstAmount) * 100) / 100;
+                    return ro !== 0 ? (
+                      <div className="flex justify-between text-slate-500">
+                        <span>Round off:</span>
+                        <span>{ro > 0 ? "+" : ""}₹{ro.toFixed(2)}</span>
+                      </div>
+                    ) : null;
+                  })()}
                   <div className="pt-2 border-t-2 border-slate-900 flex justify-between font-black text-sm text-slate-950">
                     <span>Grand Total Invoice Value:</span>
                     <span className="text-amber-700">₹{printInvoice.totalInvoiceAmount.toLocaleString("en-IN")}</span>
@@ -1367,7 +1374,7 @@ export default function InvoicesPage() {
               <div className="pt-6 border-t border-slate-200 flex justify-between items-end">
                 <div className="text-[10px] text-slate-500 space-y-0.5">
                   <div>Computer-generated document by Kandhan Groups Business Suite.</div>
-                  <div>Subject to Erode / Coimbatore legal jurisdiction.</div>
+                  <div>Subject to the jurisdiction of our registered office.</div>
                 </div>
 
                 <div className="text-right">

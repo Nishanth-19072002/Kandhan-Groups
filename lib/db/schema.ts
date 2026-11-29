@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // 1. Users & RBAC
@@ -17,6 +17,7 @@ export const users = sqliteTable("users", {
 // 2. Clients
 export const clients = sqliteTable("clients", {
   id: text("id").primaryKey(),
+  clientCode: text("client_code"), // KG/C/0001 (unique index)
   name: text("name").notNull(),
   phone: text("phone").notNull(),
   email: text("email"),
@@ -25,11 +26,15 @@ export const clients = sqliteTable("clients", {
   billingAddress: text("billing_address"),
   siteAddress: text("site_address"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_clients_phone").on(t.phone),
+  uniqueIndex("uq_clients_code").on(t.clientCode),
+]);
 
 // 3. Enquiries
 export const enquiries = sqliteTable("enquiries", {
   id: text("id").primaryKey(),
+  enquiryNumber: text("enquiry_number"), // KG/ENQ/26-27/001 (unique index)
   clientId: text("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
   assignedToUserId: text("assigned_to_user_id").references(() => users.id),
   workType: text("work_type").notNull(),
@@ -37,11 +42,17 @@ export const enquiries = sqliteTable("enquiries", {
   description: text("description"),
   estimatedBudget: real("estimated_budget"),
   status: text("status", {
-    enum: ["NEW", "CONTACTED", "SITE_VISIT_SCHEDULED", "SITE_VISITED", "QUOTATION_SENT", "CONFIRMED", "LOST"],
-  }).notNull().default("NEW"),
+    // Set automatically: OPEN → QUOTATION_SENT (quote made) → CONFIRMED (work order). CANCELLED is manual.
+    enum: ["OPEN", "QUOTATION_SENT", "CONFIRMED", "CANCELLED"],
+  }).notNull().default("OPEN"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_enquiries_client").on(t.clientId),
+  uniqueIndex("uq_enquiries_number").on(t.enquiryNumber),
+  index("idx_enquiries_status").on(t.status),
+  index("idx_enquiries_created").on(t.createdAt),
+]);
 
 // 4. Followups
 export const followups = sqliteTable("followups", {
@@ -54,23 +65,32 @@ export const followups = sqliteTable("followups", {
   notes: text("notes").notNull(),
   followupDate: text("followup_date").notNull(),
   nextReminderDate: text("next_reminder_date"),
+  // Optional: the specific document this follow-up is about (null = the enquiry itself)
+  entityType: text("entity_type", { enum: ["ENQUIRY", "QUOTATION", "ORDER", "INVOICE"] }),
+  entityId: text("entity_id"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_followups_enquiry").on(t.enquiryId),
+  index("idx_followups_reminder").on(t.nextReminderDate),
+]);
 
 // 5. Quotations
+// The client is reached through the enquiry (single chain: client → enquiry → quotation).
 export const quotations = sqliteTable("quotations", {
   id: text("id").primaryKey(),
-  enquiryId: text("enquiry_id").references(() => enquiries.id),
-  clientId: text("client_id").notNull().references(() => clients.id),
-  quoteNumber: text("quote_number").notNull().unique(), // e.g. KG-Q-2026-001
-  currentRevision: integer("current_revision").notNull().default(1),
+  enquiryId: text("enquiry_id").notNull().references(() => enquiries.id),
+  quoteNumber: text("quote_number").notNull().unique(), // KG/Q/26-27/001
+  currentRevision: integer("current_revision").notNull().default(0), // 0 = original, 1 = R1 …
   status: text("status", {
     enum: ["DRAFT", "PENDING_APPROVAL", "SENT_TO_CLIENT", "REVISED", "CONFIRMED", "DECLINED"],
   }).notNull().default("DRAFT"),
   createdByUserId: text("created_by_user_id").references(() => users.id),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_quotations_enquiry").on(t.enquiryId),
+  index("idx_quotations_created").on(t.createdAt),
+]);
 
 // 6. Quotation Revisions
 export const quotationRevisions = sqliteTable("quotation_revisions", {
@@ -83,16 +103,20 @@ export const quotationRevisions = sqliteTable("quotation_revisions", {
   sgstAmount: real("sgst_amount").notNull().default(0),
   igstAmount: real("igst_amount").notNull().default(0),
   discountAmount: real("discount_amount").notNull().default(0),
+  discountPercent: real("discount_percent").notNull().default(0), // what the user typed; amount is derived
   grandTotal: real("grand_total").notNull().default(0),
   totalCost: real("total_cost").default(0),
   totalMargin: real("total_margin").default(0),
   overallMarginPercent: real("overall_margin_percent").default(0),
+  quoteDate: text("quote_date"), // date printed on this version (editable)
   negotiationNotes: text("negotiation_notes"),
   scopeOfWork: text("scope_of_work"),
   termsAndConditions: text("terms_and_conditions"),
   bankAccountId: text("bank_account_id"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  uniqueIndex("uq_revisions_quote_rev").on(t.quotationId, t.revisionNumber),
+]);
 
 // 7. Quotation Items
 export const quotationItems = sqliteTable("quotation_items", {
@@ -108,18 +132,18 @@ export const quotationItems = sqliteTable("quotation_items", {
   marginPercent: real("margin_percent").default(0), // Profit Margin % (Hidden on Letterhead/PDF)
   unitRate: real("unit_rate").notNull(), // Client Quoted Rate
   amount: real("amount").notNull(),
-});
+}, (t) => [
+  index("idx_quote_items_revision").on(t.revisionId),
+]);
 
 // 8. Order Confirmations / Work Orders
 export const orderConfirmations = sqliteTable("order_confirmations", {
   id: text("id").primaryKey(),
-  orderNumber: text("order_number").notNull().unique(), // e.g. KG-WO-2026-001
-  enquiryId: text("enquiry_id").references(() => enquiries.id),
+  orderNumber: text("order_number").notNull().unique(), // KG/WO/26-27/001
+  // Enquiry and client are reached through the quotation (single chain)
   quotationId: text("quotation_id").notNull().references(() => quotations.id),
   confirmedRevisionId: text("confirmed_revision_id").notNull().references(() => quotationRevisions.id),
-  clientId: text("client_id").notNull().references(() => clients.id),
   clientPoReference: text("client_po_reference"),
-  signedContractUrl: text("signed_contract_url"),
   contractTerms: text("contract_terms"),
   bankAccountId: text("bank_account_id"),
   agreedContractValue: real("agreed_contract_value").notNull(),
@@ -131,30 +155,19 @@ export const orderConfirmations = sqliteTable("order_confirmations", {
     enum: ["ACTIVE", "IN_PROGRESS", "COMPLETED", "ON_HOLD"],
   }).notNull().default("ACTIVE"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  uniqueIndex("uq_orders_quotation").on(t.quotationId),
+]);
 
-// 9. Proforma Invoices
-export const proformaInvoices = sqliteTable("proforma_invoices", {
-  id: text("id").primaryKey(),
-  quotationId: text("quotation_id").notNull().references(() => quotations.id),
-  clientId: text("client_id").notNull().references(() => clients.id),
-  piNumber: text("pi_number").notNull().unique(), // KG-PI-2026-001
-  totalAmount: real("total_amount").notNull(),
-  advanceRequested: real("advance_requested").notNull(),
-  status: text("status", {
-    enum: ["ISSUED", "ACCEPTED", "CONVERTED_TO_INVOICE", "CANCELLED"],
-  }).notNull().default("ISSUED"),
-  issuedDate: text("issued_date").notNull(),
-  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
-
-// 10. Sales Invoices (Output GST)
+// 10. Sales Invoices (Output GST). Tax invoices AND proformas (invoice_type) live here.
+//     Every new invoice belongs to a Work Order; client & quotation are copied from it
+//     at issue time (a legal snapshot) and are never typed in by the user.
 export const salesInvoices = sqliteTable("sales_invoices", {
   id: text("id").primaryKey(),
   orderConfirmationId: text("order_confirmation_id").references(() => orderConfirmations.id),
   quotationId: text("quotation_id").references(() => quotations.id),
   clientId: text("client_id").notNull().references(() => clients.id),
-  invoiceNumber: text("invoice_number").notNull().unique(), // KG-INV-2026-001
+  invoiceNumber: text("invoice_number").notNull().unique(), // KG/INV/26-27/001
   invoiceType: text("invoice_type", {
     enum: ["TAX_INVOICE", "PROFORMA", "BILL_OF_SUPPLY", "REVISED_INVOICE"],
   }).notNull().default("TAX_INVOICE"),
@@ -172,8 +185,16 @@ export const salesInvoices = sqliteTable("sales_invoices", {
     enum: ["UNPAID", "PARTIAL", "PAID"],
   }).notNull().default("UNPAID"),
   notes: text("notes"),
+  // Issued invoices are never deleted (GST record keeping) — they are cancelled.
+  status: text("status", { enum: ["ACTIVE", "CANCELLED"] }).notNull().default("ACTIVE"),
+  cancelledAt: text("cancelled_at"),
+  cancelReason: text("cancel_reason"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_invoices_client").on(t.clientId),
+  index("idx_invoices_order").on(t.orderConfirmationId),
+  index("idx_invoices_date").on(t.invoiceDate),
+]);
 
 // 11. Invoice Payments
 export const invoicePayments = sqliteTable("invoice_payments", {
@@ -187,7 +208,9 @@ export const invoicePayments = sqliteTable("invoice_payments", {
   referenceNumber: text("reference_number"),
   notes: text("notes"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_payments_invoice").on(t.invoiceId),
+]);
 
 // 12. Vendors
 export const vendors = sqliteTable("vendors", {
@@ -242,18 +265,11 @@ export const purchaseBills = sqliteTable("purchase_bills", {
   verifiedByAccountant: integer("verified_by_accountant").notNull().default(0),
   createdByUserId: text("created_by_user_id").references(() => users.id),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
-
-// 15. Bill Attachments (Photo/PDF Uploads)
-export const billAttachments = sqliteTable("bill_attachments", {
-  id: text("id").primaryKey(),
-  purchaseBillId: text("purchase_bill_id").notNull().references(() => purchaseBills.id, { onDelete: "cascade" }),
-  fileName: text("file_name").notNull(),
-  fileUrl: text("file_url").notNull(), // Cloudflare R2 / local URL
-  fileSizeBytes: integer("file_size_bytes"),
-  mimeType: text("mime_type"),
-  uploadedAt: text("uploaded_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_bills_vendor").on(t.vendorId),
+  index("idx_bills_order").on(t.orderConfirmationId),
+  index("idx_bills_date").on(t.billDate),
+]);
 
 // 16. Monthly GST Reconciliations
 export const gstMonthlyReconciliations = sqliteTable("gst_monthly_reconciliations", {
@@ -283,7 +299,9 @@ export const gstMonthlyReconciliations = sqliteTable("gst_monthly_reconciliation
   }).notNull().default("DRAFT"),
   filedOn: text("filed_on"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  uniqueIndex("uq_gst_period").on(t.filingYear, t.filingMonth),
+]);
 
 // 17. Company Settings & Profile
 export const companySettings = sqliteTable("company_settings", {
@@ -294,11 +312,10 @@ export const companySettings = sqliteTable("company_settings", {
   email: text("email"),
   gstin: text("gstin"),
   pan: text("pan"),
-  bankName: text("bank_name"),
-  accountNumber: text("account_number"),
-  ifscCode: text("ifsc_code"),
-  branch: text("branch"),
   defaultTerms: text("default_terms"),
+  docPrefix: text("doc_prefix").notNull().default("KG"), // KG -> KG/INV/26-27/001
+  defaultGstRate: real("default_gst_rate").notNull().default(18),
+  defaultSacCode: text("default_sac_code").notNull().default("9954"),
 });
 
 // 18. Company Bank Accounts (Multi-Bank Registry)
@@ -315,19 +332,6 @@ export const companyBankAccounts = sqliteTable("company_bank_accounts", {
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
 });
 
-// 19. Master BOQ Rate & Labor Items Library
-export const masterItems = sqliteTable("master_items", {
-  id: text("id").primaryKey(),
-  category: text("category").notNull(),
-  itemName: text("item_name").notNull(),
-  description: text("description").notNull(),
-  unit: text("unit").notNull(),
-  standardRate: real("standard_rate").notNull().default(0),
-  hsnSacCode: text("hsn_sac_code").default("9954"),
-  isCustom: integer("is_custom", { mode: "boolean" }).default(false),
-  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
-
 // 20. Audit Trail
 export const auditLogs = sqliteTable("audit_logs", {
   id: text("id").primaryKey(),
@@ -337,7 +341,9 @@ export const auditLogs = sqliteTable("audit_logs", {
   entityId: text("entity_id").notNull(),
   details: text("details"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_audit_entity").on(t.entityType, t.entityId),
+]);
 
 // 21. Business Network Groups (Legacy fallback)
 export const networkGroups = sqliteTable("network_groups", {
@@ -382,7 +388,9 @@ export const networkContacts = sqliteTable("network_contacts", {
   isActive: integer("is_active", { mode: "boolean" }).default(true),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").default(sql`CURRENT_TIMESTAMP`),
-});
+}, (t) => [
+  index("idx_contacts_group").on(t.groupId),
+]);
 
 // 24. Contact Supplies Junction Table (Multi-Item Supplier Registry)
 export const contactSupplies = sqliteTable("contact_supplies", {
@@ -398,5 +406,42 @@ export const contactSupplies = sqliteTable("contact_supplies", {
   rateUnit: text("rate_unit"),
   notes: text("notes"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [
+  index("idx_supplies_contact").on(t.contactId),
+  index("idx_supplies_category").on(t.categoryId),
+]);
+
+
+// 25. Document number counters (one row per series + financial year, e.g. "INV:26-27")
+export const documentSequences = sqliteTable("document_sequences", {
+  key: text("key").primaryKey(),
+  lastValue: integer("last_value").notNull().default(0),
 });
 
+// 26. Attachments — ONE table for every file on every document (client PO, contract,
+//     drawings, site photos, vendor bills, payment proofs). Linked by entity type + id.
+export const ATTACHMENT_ENTITIES = ["CLIENT", "ENQUIRY", "QUOTATION", "ORDER", "INVOICE", "PURCHASE_BILL"] as const;
+export const ATTACHMENT_KINDS = ["CLIENT_PO", "CONTRACT", "DRAWING", "SITE_PHOTO", "BILL", "PAYMENT_PROOF", "OTHER"] as const;
+export const attachments = sqliteTable("attachments", {
+  id: text("id").primaryKey(),
+  entityType: text("entity_type", { enum: ATTACHMENT_ENTITIES }).notNull(),
+  entityId: text("entity_id").notNull(),
+  kind: text("kind", { enum: ATTACHMENT_KINDS }).notNull().default("OTHER"),
+  fileName: text("file_name").notNull(),
+  storage: text("storage", { enum: ["BLOB", "LOCAL"] }).notNull(),
+  storageKey: text("storage_key").notNull(), // blob pathname or local path
+  url: text("url").notNull(), // never handed to the browser for private blobs; use /api/admin/attachments/:id/file
+  sizeBytes: integer("size_bytes"),
+  mimeType: text("mime_type"),
+  uploadedByUserId: text("uploaded_by_user_id").references(() => users.id),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [
+  index("idx_attachments_entity").on(t.entityType, t.entityId),
+]);
+
+// 27. Fixed-window rate limiting (login attempts, public enquiry form)
+export const rateLimits = sqliteTable("rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: integer("window_start").notNull(),
+  count: integer("count").notNull().default(0),
+});

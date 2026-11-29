@@ -8,7 +8,8 @@ import {
   gstMonthlyReconciliations,
 } from "@/lib/db/schema";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { eq, sql, and, gte, lte } from "drizzle-orm";
+import { gstSetOff, money } from "@/lib/tax";
+import { eq, sql, and, gte, lte, ne } from "drizzle-orm";
 import crypto from "crypto";
 
 export async function GET(req: Request) {
@@ -51,7 +52,15 @@ export async function GET(req: Request) {
       })
       .from(salesInvoices)
       .innerJoin(clients, eq(salesInvoices.clientId, clients.id))
-      .where(and(gte(salesInvoices.invoiceDate, startDate), lte(salesInvoices.invoiceDate, endDate)));
+      .where(
+      and(
+        gte(salesInvoices.invoiceDate, startDate),
+        lte(salesInvoices.invoiceDate, endDate),
+        // Proformas are not supplies and cancelled invoices carry no tax
+        ne(salesInvoices.invoiceType, "PROFORMA"),
+        eq(salesInvoices.status, "ACTIVE")
+      )
+    );
 
     // 2. Fetch Purchase Bills for this month
     const purchases = await db
@@ -109,6 +118,9 @@ export async function GET(req: Request) {
       }
     }
 
+    totalOutwardTaxable = money(totalOutwardTaxable); outputCgst = money(outputCgst); outputSgst = money(outputSgst); outputIgst = money(outputIgst);
+    totalInwardTaxable = money(totalInwardTaxable); inputEligibleCgst = money(inputEligibleCgst); inputEligibleSgst = money(inputEligibleSgst); inputEligibleIgst = money(inputEligibleIgst);
+
     // 3. Fetch existing saved reconciliation record & adjustments if any
     const [savedRecon] = await db
       .select()
@@ -131,12 +143,17 @@ export async function GET(req: Request) {
     const totalInput = inputEligibleCgst + inputEligibleSgst + inputEligibleIgst;
     const totalAdj = adjCgst + adjSgst + adjIgst;
 
-    const netPayableCgst = Math.max(0, outputCgst - inputEligibleCgst + adjCgst);
-    const netPayableSgst = Math.max(0, outputSgst - inputEligibleSgst + adjSgst);
-    const netPayableIgst = Math.max(0, outputIgst - inputEligibleIgst + adjIgst);
-    const totalNetPayable = netPayableCgst + netPayableSgst + netPayableIgst;
+    const setOff = gstSetOff(
+      { cgst: outputCgst + adjCgst, sgst: outputSgst + adjSgst, igst: outputIgst + adjIgst },
+      { cgst: inputEligibleCgst, sgst: inputEligibleSgst, igst: inputEligibleIgst }
+    );
+    const netPayableCgst = setOff.payableCgst;
+    const netPayableSgst = setOff.payableSgst;
+    const netPayableIgst = setOff.payableIgst;
+    const totalNetPayable = setOff.totalPayable;
+    const itcCarriedForward = setOff.totalCarryForward;
+    void totalAdj;
 
-    const itcCarriedForward = Math.max(0, totalInput - totalOutput - totalAdj);
     const isNilReturn = sales.length === 0 && purchases.length === 0;
 
     return NextResponse.json({

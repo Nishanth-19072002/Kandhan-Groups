@@ -10,10 +10,13 @@ import {
   orderConfirmations,
   salesInvoices,
   auditLogs,
+  attachments,
 } from "@/lib/db/schema";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { eq, desc, sql } from "drizzle-orm";
-import crypto from "crypto";
+import { and, eq, desc, inArray, ne, sql } from "drizzle-orm";
+import { ApiError, badRequest, handler, newId, notFound, parseBody } from "@/lib/server/api";
+import { canonicalPhone } from "@/lib/phone";
+import { cleanGstin, clientInputSchema } from "@/lib/server/services/clients";
 
 // GET /api/admin/clients/[id] - Client 360° Profile
 export async function GET(
@@ -41,11 +44,14 @@ export async function GET(
       .orderBy(desc(enquiries.createdAt));
 
     // 2. Quotations with active revision totals
-    const rawQuotes = await db
-      .select()
-      .from(quotations)
-      .where(eq(quotations.clientId, id))
-      .orderBy(desc(quotations.createdAt));
+    const rawQuotes = (
+      await db
+        .select({ q: quotations })
+        .from(quotations)
+        .innerJoin(enquiries, eq(enquiries.id, quotations.enquiryId))
+        .where(eq(enquiries.clientId, id))
+        .orderBy(desc(quotations.createdAt))
+    ).map((r) => r.q);
 
     const clientQuotations = await Promise.all(
       rawQuotes.map(async (q) => {
@@ -64,11 +70,15 @@ export async function GET(
     );
 
     // 3. Work Orders
-    const clientOrders = await db
-      .select()
-      .from(orderConfirmations)
-      .where(eq(orderConfirmations.clientId, id))
-      .orderBy(desc(orderConfirmations.createdAt));
+    const clientOrders = (
+      await db
+        .select({ o: orderConfirmations })
+        .from(orderConfirmations)
+        .innerJoin(quotations, eq(quotations.id, orderConfirmations.quotationId))
+        .innerJoin(enquiries, eq(enquiries.id, quotations.enquiryId))
+        .where(eq(enquiries.clientId, id))
+        .orderBy(desc(orderConfirmations.createdAt))
+    ).map((r) => r.o);
 
     // 4. Invoices
     const clientInvoices = await db
@@ -90,155 +100,79 @@ export async function GET(
   }
 }
 
-// PUT /api/admin/clients/[id] - Update client details
-export async function PUT(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
 
-  const { id } = await params;
-
-  try {
-    const body = await req.json();
-    const { name, phone, email, companyName, gstin, billingAddress, siteAddress } = body;
-
-    if (!name || !phone) {
-      return NextResponse.json({ error: "Client name and phone are required" }, { status: 400 });
-    }
-
-    await db
+export const PUT = handler<{ id: string }>({}, async ({ req, user, params }) => {
+  const input = await parseBody(req, clientInputSchema);
+  const phone = canonicalPhone(input.phone);
+  return db.transaction(async (tx) => {
+    const [existing] = await tx.select().from(clients).where(eq(clients.id, params.id));
+    if (!existing) throw notFound("Client");
+    const [samePhone] = await tx.select().from(clients).where(and(eq(clients.phone, phone), ne(clients.id, params.id)));
+    if (samePhone) throw new ApiError(409, `Another client already uses this phone: ${samePhone.name} (${samePhone.clientCode || samePhone.id}).`);
+    await tx
       .update(clients)
       .set({
-        name,
+        name: input.name.trim(),
         phone,
-        email: email || null,
-        companyName: companyName || null,
-        gstin: gstin ? gstin.toUpperCase().trim() : null,
-        billingAddress: billingAddress || null,
-        siteAddress: siteAddress || null,
+        email: input.email ? input.email.trim().toLowerCase() : null,
+        companyName: input.companyName?.trim() || null,
+        gstin: cleanGstin(input.gstin),
+        billingAddress: input.billingAddress || null,
+        siteAddress: input.siteAddress || null,
       })
-      .where(eq(clients.id, id));
-
-    await db.insert(auditLogs).values({
-      id: "aud_" + crypto.randomUUID().slice(0, 8),
-      userId: user.id,
-      action: "UPDATE_CLIENT",
-      entityType: "clients",
-      entityId: id,
-      details: `Updated client ${name} (${companyName || "Direct"})`,
+      .where(eq(clients.id, params.id));
+    await tx.insert(auditLogs).values({
+      id: newId("aud"), userId: user.id, action: "UPDATE_CLIENT", entityType: "clients", entityId: params.id,
+      details: `Updated ${existing.clientCode || ""} ${input.name}`,
     });
+    return { success: true };
+  });
+});
 
-    return NextResponse.json({ success: true });
-  } catch (err: unknown) {
-    console.error("Update client error:", err);
-    return NextResponse.json({ error: "Failed to update client" }, { status: 500 });
-  }
-}
+/** Deletes a client with no work orders/invoices, plus their enquiries, quotes, follow-ups and files — atomically. */
+export const DELETE = handler<{ id: string }>({ permission: "clients.delete" }, async ({ user, params }) => {
+  const id = params.id;
+  return db.transaction(async (tx) => {
+    const [client] = await tx.select().from(clients).where(eq(clients.id, id));
+    if (!client) throw notFound("Client");
+    const [[o], [inv]] = await Promise.all([
+      tx
+        .select({ n: sql<number>`count(*)` })
+        .from(orderConfirmations)
+        .innerJoin(quotations, eq(quotations.id, orderConfirmations.quotationId))
+        .innerJoin(enquiries, eq(enquiries.id, quotations.enquiryId))
+        .where(eq(enquiries.clientId, id)),
+      tx.select({ n: sql<number>`count(*)` }).from(salesInvoices).where(eq(salesInvoices.clientId, id)),
+    ]);
+    if (Number(o?.n) > 0) throw badRequest("Cannot delete a client with Work Orders. Delete or complete the orders first.");
+    if (Number(inv?.n) > 0) throw badRequest("Cannot delete a client with invoices on record (GST).");
 
-// DELETE /api/admin/clients/[id] - Delete client profile
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized. Please log in first." }, { status: 401 });
-  }
-
-  // Only Super Admin can delete clients
-  if (user.role !== "SUPER_ADMIN") {
-    return NextResponse.json(
-      { error: `Only Super Admin can delete clients. You are logged in as ${user.role.replace("_", " ")}.` },
-      { status: 403 }
-    );
-  }
-
-  const { id } = await params;
-
-  try {
-    const [client] = await db.select().from(clients).where(eq(clients.id, id));
-    if (!client) {
-      return NextResponse.json({ error: "Client not found or already deleted." }, { status: 404 });
+    const quoteIds = (
+      await tx
+        .select({ id: quotations.id })
+        .from(quotations)
+        .innerJoin(enquiries, eq(enquiries.id, quotations.enquiryId))
+        .where(eq(enquiries.clientId, id))
+    ).map((q) => q.id);
+    const enqIds = (await tx.select({ id: enquiries.id }).from(enquiries).where(eq(enquiries.clientId, id))).map((e) => e.id);
+    if (quoteIds.length) {
+      const revIds = (await tx.select({ id: quotationRevisions.id }).from(quotationRevisions).where(inArray(quotationRevisions.quotationId, quoteIds))).map((r) => r.id);
+      if (revIds.length) await tx.delete(quotationItems).where(inArray(quotationItems.revisionId, revIds));
+      await tx.delete(quotationRevisions).where(inArray(quotationRevisions.quotationId, quoteIds));
+      await tx.delete(attachments).where(and(eq(attachments.entityType, "QUOTATION"), inArray(attachments.entityId, quoteIds)));
+      await tx.delete(quotations).where(inArray(quotations.id, quoteIds));
     }
-
-    // 1. Check if client has active work orders (ongoing construction contracts)
-    const [activeOrders] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(orderConfirmations)
-      .where(eq(orderConfirmations.clientId, id));
-
-    if ((activeOrders?.count || 0) > 0) {
-      return NextResponse.json(
-        { error: "Cannot delete client with active Work Orders / Projects. Complete or cancel orders first." },
-        { status: 400 }
-      );
+    if (enqIds.length) {
+      await tx.delete(followups).where(inArray(followups.enquiryId, enqIds));
+      await tx.delete(attachments).where(and(eq(attachments.entityType, "ENQUIRY"), inArray(attachments.entityId, enqIds)));
+      await tx.delete(enquiries).where(inArray(enquiries.id, enqIds));
     }
-
-    // 2. Check if client has sales invoices on record
-    const [invoiceCount] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(salesInvoices)
-      .where(eq(salesInvoices.clientId, id));
-
-    if ((invoiceCount?.count || 0) > 0) {
-      return NextResponse.json(
-        { error: "Cannot delete client with existing Tax Invoices on record. Void or remove invoices first." },
-        { status: 400 }
-      );
-    }
-
-    // 3. Cascade-delete linked quotations, revisions, and items cleanly
-    const clientQuotes = await db
-      .select({ id: quotations.id })
-      .from(quotations)
-      .where(eq(quotations.clientId, id));
-
-    for (const q of clientQuotes) {
-      const revs = await db
-        .select({ id: quotationRevisions.id })
-        .from(quotationRevisions)
-        .where(eq(quotationRevisions.quotationId, q.id));
-
-      for (const r of revs) {
-        await db.delete(quotationItems).where(eq(quotationItems.revisionId, r.id));
-      }
-      await db.delete(quotationRevisions).where(eq(quotationRevisions.quotationId, q.id));
-      await db.delete(quotations).where(eq(quotations.id, q.id));
-    }
-
-    // 4. Cascade-delete linked enquiries and followups
-    const clientEnqs = await db
-      .select({ id: enquiries.id })
-      .from(enquiries)
-      .where(eq(enquiries.clientId, id));
-
-    for (const e of clientEnqs) {
-      await db.delete(followups).where(eq(followups.enquiryId, e.id));
-      await db.delete(enquiries).where(eq(enquiries.id, e.id));
-    }
-
-    // 5. Delete client record
-    await db.delete(clients).where(eq(clients.id, id));
-
-    // 6. Audit log entry
-    await db.insert(auditLogs).values({
-      id: "aud_" + crypto.randomUUID().slice(0, 8),
-      userId: user.id,
-      action: "DELETE_CLIENT",
-      entityType: "clients",
-      entityId: id,
-      details: `Deleted client ${client.name} (${client.companyName || "Direct"})`,
+    await tx.delete(attachments).where(and(eq(attachments.entityType, "CLIENT"), eq(attachments.entityId, id)));
+    await tx.delete(clients).where(eq(clients.id, id));
+    await tx.insert(auditLogs).values({
+      id: newId("aud"), userId: user.id, action: "DELETE_CLIENT", entityType: "clients", entityId: id,
+      details: `Deleted ${client.clientCode || ""} ${client.name} with ${enqIds.length} enquiries, ${quoteIds.length} quotations`,
     });
-
-    return NextResponse.json({ success: true });
-  } catch (err: unknown) {
-    console.error("Delete client error:", err);
-    const message = err instanceof Error ? err.message : "Failed to delete client";
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
-}
-
+    return { success: true, message: `Client ${client.name} deleted` };
+  });
+});

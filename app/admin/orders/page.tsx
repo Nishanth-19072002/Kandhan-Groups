@@ -1,35 +1,25 @@
 "use client";
 
+import RowMenu from "@/components/admin/RowMenu";
+import AttachmentsPanel from "@/components/admin/AttachmentsPanel";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   FileCheck2,
-  Calendar,
   Building,
-  Receipt,
-  ShoppingCart,
   Search,
-  CheckCircle2,
   Edit3,
-  Trash2,
   X,
   AlertTriangle,
   RefreshCw,
-  HardHat,
-  Clock,
-  Printer,
-  Share2,
-  FileText,
-  UploadCloud,
-  Paperclip,
-  ExternalLink,
 } from "lucide-react";
 
 interface OrderItem {
   id: string;
   orderNumber: string;
   clientPoReference: string | null;
-  signedContractUrl: string | null;
+  poFileUrl: string | null;
+  attachmentCount: number;
   contractTerms: string | null;
   agreedContractValue: number;
   advanceAgreed: number;
@@ -80,9 +70,6 @@ export default function WorkOrdersPage() {
   // Upload Signed Copy Modal State
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [orderToUpload, setOrderToUpload] = useState<OrderItem | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState("");
 
   useEffect(() => {
     fetchOrders();
@@ -202,61 +189,10 @@ export default function WorkOrdersPage() {
     }
   }
 
-  // Open Upload Modal
+  // Open the documents panel (client PO, contract, drawings, site photos)
   function openUploadModal(ord: OrderItem) {
     setOrderToUpload(ord);
-    setSelectedFile(null);
-    setUploadError("");
     setUploadModalOpen(true);
-  }
-
-  // Handle File Upload Submit
-  async function handleUploadSignedContract(e: React.FormEvent) {
-    e.preventDefault();
-    if (!orderToUpload || !selectedFile) return;
-
-    setUploading(true);
-    setUploadError("");
-
-    try {
-      const formData = new FormData();
-      formData.append("file", selectedFile);
-
-      const upRes = await fetch("/api/admin/orders/upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      const upData = await upRes.json();
-      if (!upRes.ok || !upData.fileUrl) {
-        setUploadError(upData.error || "Failed to upload document file");
-        setUploading(false);
-        return;
-      }
-
-      // Link file URL to order
-      const putRes = await fetch(`/api/admin/orders/${orderToUpload.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          signedContractUrl: upData.fileUrl,
-        }),
-      });
-
-      if (putRes.ok) {
-        setUploadModalOpen(false);
-        setOrderToUpload(null);
-        setSelectedFile(null);
-        fetchOrders();
-      } else {
-        setUploadError("Uploaded successfully but failed to link to work order");
-      }
-    } catch (err) {
-      console.error(err);
-      setUploadError("Network error while uploading file");
-    } finally {
-      setUploading(false);
-    }
   }
 
   function shareContractWhatsApp(contractData: any) {
@@ -301,8 +237,7 @@ export default function WorkOrdersPage() {
             className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900 shadow-xs transition cursor-pointer"
             title="Refresh List"
           >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          Refresh</button>
         </div>
       </div>
 
@@ -386,15 +321,15 @@ export default function WorkOrdersPage() {
                       {ord.clientPoReference && (
                         <div className="text-[10px] text-slate-500 mt-0.5">PO: {ord.clientPoReference}</div>
                       )}
-                      {ord.signedContractUrl ? (
+                      {ord.poFileUrl ? (
                         <a
-                          href={ord.signedContractUrl}
+                          href={ord.poFileUrl}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold hover:bg-emerald-100"
                           title="Open uploaded signed copy"
                         >
-                          <Paperclip className="w-3 h-3" /> Signed Copy (PDF)
+                          Client PO attached
                         </a>
                       ) : (
                         <button
@@ -404,9 +339,10 @@ export default function WorkOrdersPage() {
                           className="inline-flex items-center gap-1 mt-1 text-[10px] text-amber-700 hover:text-amber-800 font-medium"
                           title="Attach signed PO / Agreement"
                         >
-                          <UploadCloud className="w-3 h-3" /> Attach Signed Copy
+                          No client PO yet — upload
                         </button>
                       )}
+                      {ord.attachmentCount > 0 && <div className="text-[10px] text-slate-500 mt-1">{ord.attachmentCount} file{ord.attachmentCount === 1 ? "" : "s"}</div>}
                     </td>
 
                     {/* Client & Company */}
@@ -424,7 +360,7 @@ export default function WorkOrdersPage() {
                     {/* Ref Quote */}
                     <td className="py-3.5 px-3">
                       <Link
-                        href={`/admin/quotations?quoteId=${ord.quotationId}`}
+                        href={`/admin/quotations/${ord.quotationId}`}
                         className="font-mono text-amber-700 hover:text-amber-800 font-semibold underline decoration-slate-300"
                       >
                         {ord.quoteNumber}
@@ -466,59 +402,21 @@ export default function WorkOrdersPage() {
                       </span>
                     </td>
 
-                    {/* Actions: View Agreement, Upload Signed, Bill Shortcut, Edit, Delete */}
+                    {/* Actions */}
                     <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {/* View & Print Formal Contract Letterhead */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openContractAgreement(ord.id)}
-                          className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer"
-                          title="View & Print Official Contract Agreement"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* Upload Signed PO / Contract Modal */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openUploadModal(ord)}
-                          className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition cursor-pointer"
-                          title="Upload Signed Client Copy"
-                        >
-                          <UploadCloud className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* Generate Invoice shortcut */}
-                        <Link
-                          href={`/admin/invoices?orderId=${ord.id}`}
-                          className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition cursor-pointer"
-                          title="Generate Tax Invoice"
-                        >
-                          <Receipt className="w-3.5 h-3.5" />
-                        </Link>
-
-                        {/* Edit Work Order */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openEditModal(ord)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition cursor-pointer"
-                          title="Edit Work Order"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                        </button>
-
-                        {/* Delete Work Order */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openDeleteModal(ord)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition cursor-pointer"
-                          title="Delete Work Order"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <RowMenu
+                        items={[
+                          { label: "View / print contract", onClick: () => openContractAgreement(ord.id) },
+                          { label: "Upload client PO / files", onClick: () => openUploadModal(ord) },
+                          { label: "Raise proforma (advance)", href: `/admin/invoices?orderId=${ord.id}&type=PROFORMA` },
+                          { label: "Raise tax invoice", href: `/admin/invoices?orderId=${ord.id}&type=TAX_INVOICE` },
+                          { label: "View full details", href: `/admin/file?type=ORDER&id=${ord.id}`, separator: true },
+                          { label: "Edit work order", onClick: () => openEditModal(ord) },
+                          { label: "Delete work order", onClick: () => openDeleteModal(ord), danger: true, separator: true },
+                        ]}
+                      />
                     </td>
+
                   </tr>
                 ))}
               </tbody>
@@ -548,7 +446,7 @@ export default function WorkOrdersPage() {
                     onClick={() => shareContractWhatsApp(activeContract)}
                     className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Share2 className="w-3.5 h-3.5" /> Share WhatsApp
+                     Share WhatsApp
                   </button>
                 )}
                 <button
@@ -556,15 +454,14 @@ export default function WorkOrdersPage() {
                   onClick={() => window.print()}
                   className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5" /> Print / Save Contract PDF
+                   Print / Save Contract PDF
                 </button>
                 <button
                   suppressHydrationWarning
                   onClick={() => setContractModalOpen(false)}
                   className="p-1.5 text-slate-400 hover:text-white"
                 >
-                  <X className="w-5 h-5" />
-                </button>
+                Close</button>
               </div>
             </div>
 
@@ -580,23 +477,19 @@ export default function WorkOrdersPage() {
                 <div className="flex items-start justify-between border-b-2 border-amber-500 pb-5 mb-6">
                   <div>
                     <div className="flex items-center gap-2.5">
-                      <div className="w-11 h-11 rounded-xl bg-amber-500 flex items-center justify-center font-black text-slate-950 text-xl shadow-xs">
-                        KG
-                      </div>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src="/logo.png" alt="" className="w-14 h-14 object-contain" />
                       <div>
                         <h1 className="text-2xl font-black text-slate-950 tracking-tight">
-                          {activeContract.company?.tradeName || "KANDHAN GROUPS"}
+                          {activeContract.company?.companyName || "KANDHAN GROUPS"}
                         </h1>
-                        <p className="text-[10px] uppercase tracking-widest text-amber-700 font-extrabold">
-                          Civil Construction • Industrial Infrastructure • PMC
-                        </p>
                       </div>
                     </div>
                     <p className="text-[11px] text-slate-600 mt-2 max-w-sm">
-                      {activeContract.company?.address || "Industrial Infrastructure & Builders, Tamil Nadu, India"}
+                      {activeContract.company?.address || "— not set —"}
                     </p>
                     <p className="text-[11px] text-slate-600">
-                      Phone: {activeContract.company?.phone || "+91 94883 44434"} | Email: {activeContract.company?.email || "kandhangroups@gmail.com"}
+                      Phone: {activeContract.company?.phone || "— not set —"} | Email: {activeContract.company?.email || "— not set —"}
                     </p>
                   </div>
 
@@ -614,7 +507,7 @@ export default function WorkOrdersPage() {
                       Date: {new Date(activeContract.order.createdAt).toLocaleDateString()}
                     </div>
                     <div className="text-[11px] font-bold text-slate-800 mt-1">
-                      GSTIN: {activeContract.company?.gstin || "33AAAAA0000A1Z5"}
+                      GSTIN: {activeContract.company?.gstin || "— not set —"}
                     </div>
                   </div>
                 </div>
@@ -780,29 +673,29 @@ export default function WorkOrdersPage() {
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 space-y-1 text-[11px]">
                       <div className="font-bold text-slate-900">
-                        Bank: {activeContract.bankAccount?.bankName || activeContract.company?.bankName || "State Bank of India"}
+                        Bank: {activeContract.bankAccount?.bankName || "— not set —"}
                       </div>
                       <div>
-                        A/C Name: {activeContract.bankAccount?.accountHolderName || activeContract.company?.tradeName || "Kandhan Groups"}
+                        A/C Name: {activeContract.bankAccount?.accountHolderName || activeContract.company?.companyName || "Kandhan Groups"}
                       </div>
                       <div>
                         Account No:{" "}
                         <span className="font-mono font-bold text-slate-900">
-                          {activeContract.bankAccount?.accountNumber || activeContract.company?.accountNumber || "123456789012"}
+                          {activeContract.bankAccount?.accountNumber || "— not set —"}
                         </span>
                       </div>
                       <div>
                         IFSC Code:{" "}
                         <span className="font-mono font-bold text-slate-900">
-                          {activeContract.bankAccount?.ifscCode || activeContract.company?.ifscCode || "SBIN0001234"}
+                          {activeContract.bankAccount?.ifscCode || "— not set —"}
                         </span>
                       </div>
                       <div>
-                        Branch: {activeContract.bankAccount?.branch || activeContract.company?.branch || "Main Branch"}
+                        Branch: {activeContract.bankAccount?.branch || "— not set —"}
                       </div>
-                      {(activeContract.bankAccount?.upiId || activeContract.company?.upiId) && (
+                      {activeContract.bankAccount?.upiId && (
                         <div className="text-amber-800 font-semibold">
-                          UPI: {activeContract.bankAccount?.upiId || activeContract.company?.upiId}
+                          UPI: {activeContract.bankAccount?.upiId}
                         </div>
                       )}
                     </div>
@@ -834,95 +727,24 @@ export default function WorkOrdersPage() {
       {/* ATTACH / UPLOAD SIGNED WORK ORDER OR CLIENT PO MODAL */}
       {/* ======================================================== */}
       {uploadModalOpen && orderToUpload && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 shadow-2xl text-slate-900">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs" onClick={() => setUploadModalOpen(false)}>
+          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between mb-3">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                  <UploadCloud className="w-5 h-5 text-blue-600" />
-                  Upload Signed Work Order / Client PO
-                </h3>
+                <h3 className="text-base font-extrabold text-slate-900">Work order files</h3>
                 <p className="text-xs text-slate-500">
-                  Attach official signed agreement PDF or scanned client purchase order.
+                  <span className="font-mono font-bold text-emerald-700">{orderToUpload.orderNumber}</span> · {orderToUpload.clientName}
                 </p>
               </div>
-              <button
-                suppressHydrationWarning
-                onClick={() => setUploadModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <button type="button" onClick={() => setUploadModalOpen(false)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100">
+              Close</button>
             </div>
-
-            <form onSubmit={handleUploadSignedContract} className="space-y-4">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                <div>
-                  <span className="text-slate-500">Order Ref:</span>{" "}
-                  <span className="font-mono font-bold text-emerald-700">{orderToUpload.orderNumber}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Client:</span>{" "}
-                  <span className="font-semibold text-slate-900">{orderToUpload.clientName}</span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Select Document File (.PDF, .PNG, .JPG) *
-                </label>
-                <input
-                  suppressHydrationWarning
-                  type="file"
-                  required
-                  accept=".pdf,.png,.jpg,.jpeg"
-                  onChange={(e) => {
-                    if (e.target.files && e.target.files[0]) {
-                      setSelectedFile(e.target.files[0]);
-                    }
-                  }}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:outline-none"
-                />
-                {selectedFile && (
-                  <p className="text-[11px] text-emerald-700 mt-1 font-medium">
-                    Selected: {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)
-                  </p>
-                )}
-              </div>
-
-              {uploadError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                  {uploadError}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
-                <button
-                  suppressHydrationWarning
-                  type="button"
-                  onClick={() => setUploadModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  suppressHydrationWarning
-                  type="submit"
-                  disabled={uploading || !selectedFile}
-                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-500/20 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                >
-                  {uploading ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Uploading...
-                    </>
-                  ) : (
-                    <>
-                      <UploadCloud className="w-3.5 h-3.5" /> Save Document
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
+            <AttachmentsPanel
+              entityType="ORDER"
+              entityId={orderToUpload.id}
+              kinds={["CLIENT_PO", "CONTRACT", "DRAWING", "SITE_PHOTO", "OTHER"]}
+              onChange={() => fetchOrders()}
+            />
           </div>
         </div>
       )}
@@ -943,8 +765,7 @@ export default function WorkOrdersPage() {
                 onClick={() => setEditModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4">

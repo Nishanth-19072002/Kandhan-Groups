@@ -1,3 +1,4 @@
+import { can } from "@/lib/permissions";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { companyBankAccounts } from "@/lib/db/schema";
@@ -26,6 +27,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const user = await getAuthenticatedUser();
+  if (user && !can(user.role, "banks.write")) {
+    return NextResponse.json({ error: "Only Super Admin can change bank accounts." }, { status: 403 });
+  }
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -68,6 +72,9 @@ export async function POST(req: Request) {
 
 export async function PUT(req: Request) {
   const user = await getAuthenticatedUser();
+  if (user && !can(user.role, "banks.write")) {
+    return NextResponse.json({ error: "Only Super Admin can change bank accounts." }, { status: 403 });
+  }
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -102,6 +109,41 @@ export async function PUT(req: Request) {
   } catch (error) {
     console.error("Update bank error:", error);
     return NextResponse.json({ error: "Failed to update bank account" }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  const user = await getAuthenticatedUser();
+  if (user && !can(user.role, "banks.write")) {
+    return NextResponse.json({ error: "Only Super Admin can change bank accounts." }, { status: 403 });
+  }
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const { searchParams } = new URL(req.url);
+    let bankId = searchParams.get("id");
+
+    if (!bankId) {
+      try {
+        const body = await req.json();
+        bankId = body.id;
+      } catch {
+        // ignore JSON parse error if body is empty
+      }
+    }
+
+    if (!bankId) {
+      return NextResponse.json({ error: "Bank ID is required for deletion" }, { status: 400 });
+    }
+
+    await db.delete(companyBankAccounts).where(eq(companyBankAccounts.id, bankId));
+
+    return NextResponse.json({ success: true, deletedId: bankId });
+  } catch (error) {
+    console.error("Delete bank account error:", error);
+    return NextResponse.json({ error: "Failed to delete bank account" }, { status: 500 });
   }
 }
 

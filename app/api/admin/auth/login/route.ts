@@ -4,6 +4,7 @@ import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { signSession, COOKIE_NAME } from "@/lib/auth";
+import { clientIp, rateLimit } from "@/lib/server/rateLimit";
 
 export async function POST(req: Request) {
   try {
@@ -13,6 +14,17 @@ export async function POST(req: Request) {
 
     if (!identifier || !password) {
       return NextResponse.json({ error: "Username and password are required" }, { status: 400 });
+    }
+
+    // Brute-force protection: 8 attempts per 15 min per IP+account, 30 per IP
+    const ip = clientIp(req);
+    const [perAccount, perIp] = await Promise.all([
+      rateLimit(`login:${ip}:${identifier}`, 8, 900),
+      rateLimit(`login-ip:${ip}`, 30, 900),
+    ]);
+    if (!perAccount.ok || !perIp.ok) {
+      const wait = Math.ceil(Math.max(perAccount.retryAfterSec, perIp.retryAfterSec) / 60);
+      return NextResponse.json({ error: `Too many login attempts. Try again in ${wait} minute(s).` }, { status: 429 });
     }
 
     // Support logging in via direct username (e.g. 'admin', 'nishanth') or full email (e.g. 'admin@kandhangroups.com')
@@ -36,7 +48,7 @@ export async function POST(req: Request) {
 
     const isValidPassword = await bcrypt.compare(password, user.passwordHash);
     if (!isValidPassword) {
-      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+      return NextResponse.json({ error: "Invalid username or password" }, { status: 401 });
     }
 
     const token = await signSession({

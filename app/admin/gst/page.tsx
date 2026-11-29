@@ -1,19 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { inr } from "@/lib/format";
 import {
   Calculator,
   Download,
   Calendar,
-  CheckCircle2,
-  AlertTriangle,
   Receipt,
   ShoppingCart,
   Sliders,
-  Sparkles,
-  ArrowRight,
-  ShieldCheck,
-  Building,
 } from "lucide-react";
 
 export default function GstReconciliationPage() {
@@ -138,7 +133,6 @@ export default function GstReconciliationPage() {
             onClick={downloadCaPacket}
             className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition flex items-center gap-2 cursor-pointer shrink-0"
           >
-            <Download className="w-4 h-4" />
             Export CA Packet (.csv)
           </button>
         </div>
@@ -186,15 +180,15 @@ export default function GstReconciliationPage() {
               </div>
               <div className="my-3">
                 <div className="text-2xl font-black text-slate-900">
-                  ₹{Math.round(data.summary.totalOutput).toLocaleString("en-IN")}
+                  ₹{inr(data.summary.totalOutput)}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
-                  Taxable Turnover: ₹{Math.round(data.summary.totalOutwardTaxable).toLocaleString("en-IN")}
+                  Taxable Turnover: ₹{inr(data.summary.totalOutwardTaxable)}
                 </div>
               </div>
               <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600 flex justify-between font-medium">
-                <span>CGST: ₹{Math.round(data.summary.outputCgst).toLocaleString("en-IN")}</span>
-                <span>SGST: ₹{Math.round(data.summary.outputSgst).toLocaleString("en-IN")}</span>
+                <span>CGST: ₹{inr(data.summary.outputCgst)}</span>
+                <span>SGST: ₹{inr(data.summary.outputSgst)}</span>
               </div>
             </div>
 
@@ -206,15 +200,15 @@ export default function GstReconciliationPage() {
               </div>
               <div className="my-3">
                 <div className="text-2xl font-black text-purple-700">
-                  ₹{Math.round(data.summary.totalInput).toLocaleString("en-IN")}
+                  ₹{inr(data.summary.totalInput)}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
-                  Material Purchases: ₹{Math.round(data.summary.totalInwardTaxable).toLocaleString("en-IN")}
+                  Material Purchases: ₹{inr(data.summary.totalInwardTaxable)}
                 </div>
               </div>
               <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600 flex justify-between font-medium">
-                <span>Eligible CGST: ₹{Math.round(data.summary.inputEligibleCgst).toLocaleString("en-IN")}</span>
-                <span>Eligible SGST: ₹{Math.round(data.summary.inputEligibleSgst).toLocaleString("en-IN")}</span>
+                <span>Eligible CGST: ₹{inr(data.summary.inputEligibleCgst)}</span>
+                <span>Eligible SGST: ₹{inr(data.summary.inputEligibleSgst)}</span>
               </div>
             </div>
 
@@ -226,16 +220,16 @@ export default function GstReconciliationPage() {
               </div>
               <div className="my-3">
                 <div className="text-3xl font-black text-amber-400">
-                  ₹{Math.round(data.summary.totalNetPayable).toLocaleString("en-IN")}
+                  ₹{inr(data.summary.totalNetPayable)}
                 </div>
                 {data.summary.itcCarriedForward > 0 && (
                   <div className="text-[11px] text-emerald-300 font-semibold mt-1">
-                    ITC Credit Carried Forward: ₹{Math.round(data.summary.itcCarriedForward).toLocaleString("en-IN")}
+                    ITC Credit Carried Forward: ₹{inr(data.summary.itcCarriedForward)}
                   </div>
                 )}
                 {data.summary.totalNetPayable > 0 && (
                   <div className="text-[11px] text-slate-300 mt-1">
-                    Net CGST: ₹{Math.round(data.summary.netPayableCgst).toLocaleString("en-IN")} | Net SGST: ₹{Math.round(data.summary.netPayableSgst).toLocaleString("en-IN")}
+                    Net CGST: ₹{inr(data.summary.netPayableCgst)} | Net SGST: ₹{inr(data.summary.netPayableSgst)}
                   </div>
                 )}
               </div>
@@ -244,7 +238,6 @@ export default function GstReconciliationPage() {
                   onClick={() => setAdjDrawerOpen(true)}
                   className="text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1 cursor-pointer"
                 >
-                  <Sliders className="w-3.5 h-3.5" />
                   Manual Adjustments ({data.summary.adjCgst + data.summary.adjSgst !== 0 ? "Active" : "None"})
                 </button>
               </div>
@@ -303,31 +296,31 @@ export default function GstReconciliationPage() {
                   <tbody className="divide-y divide-slate-100 bg-white font-mono">
                     <tr>
                       <td className="py-3 px-4 font-sans font-semibold text-slate-800">Central Tax (CGST)</td>
-                      <td className="py-3 px-4 text-right">₹{Math.round(data.summary.outputCgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right text-purple-400">₹{Math.round(data.summary.inputEligibleCgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right text-slate-400">₹{Math.round(data.summary.adjCgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right font-bold text-amber-400">₹{Math.round(data.summary.netPayableCgst).toLocaleString("en-IN")}</td>
+                      <td className="py-3 px-4 text-right">₹{inr(data.summary.outputCgst)}</td>
+                      <td className="py-3 px-4 text-right text-purple-400">₹{inr(data.summary.inputEligibleCgst)}</td>
+                      <td className="py-3 px-4 text-right text-slate-400">₹{inr(data.summary.adjCgst)}</td>
+                      <td className="py-3 px-4 text-right font-bold text-amber-400">₹{inr(data.summary.netPayableCgst)}</td>
                     </tr>
                     <tr>
                       <td className="py-3 px-4 font-sans font-semibold text-slate-800">State / UT Tax (SGST)</td>
-                      <td className="py-3 px-4 text-right">₹{Math.round(data.summary.outputSgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right text-purple-400">₹{Math.round(data.summary.inputEligibleSgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right text-slate-400">₹{Math.round(data.summary.adjSgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right font-bold text-amber-400">₹{Math.round(data.summary.netPayableSgst).toLocaleString("en-IN")}</td>
+                      <td className="py-3 px-4 text-right">₹{inr(data.summary.outputSgst)}</td>
+                      <td className="py-3 px-4 text-right text-purple-400">₹{inr(data.summary.inputEligibleSgst)}</td>
+                      <td className="py-3 px-4 text-right text-slate-400">₹{inr(data.summary.adjSgst)}</td>
+                      <td className="py-3 px-4 text-right font-bold text-amber-400">₹{inr(data.summary.netPayableSgst)}</td>
                     </tr>
                     <tr>
                       <td className="py-3 px-4 font-sans font-semibold text-slate-800">Integrated Tax (IGST)</td>
-                      <td className="py-3 px-4 text-right">₹{Math.round(data.summary.outputIgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right text-purple-400">₹{Math.round(data.summary.inputEligibleIgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right text-slate-400">₹{Math.round(data.summary.adjIgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-right font-bold text-amber-400">₹{Math.round(data.summary.netPayableIgst).toLocaleString("en-IN")}</td>
+                      <td className="py-3 px-4 text-right">₹{inr(data.summary.outputIgst)}</td>
+                      <td className="py-3 px-4 text-right text-purple-400">₹{inr(data.summary.inputEligibleIgst)}</td>
+                      <td className="py-3 px-4 text-right text-slate-400">₹{inr(data.summary.adjIgst)}</td>
+                      <td className="py-3 px-4 text-right font-bold text-amber-400">₹{inr(data.summary.netPayableIgst)}</td>
                     </tr>
                     <tr className="bg-[#0B192C] font-bold border-t-2 border-slate-900 text-white">
                       <td className="py-3.5 px-4 font-sans text-sm text-white">TOTALS:</td>
-                      <td className="py-3.5 px-4 text-right text-white">₹{Math.round(data.summary.totalOutput).toLocaleString("en-IN")}</td>
-                      <td className="py-3.5 px-4 text-right text-purple-300">₹{Math.round(data.summary.totalInput).toLocaleString("en-IN")}</td>
-                      <td className="py-3.5 px-4 text-right text-slate-300">₹{Math.round(data.summary.adjCgst + data.summary.adjSgst + data.summary.adjIgst).toLocaleString("en-IN")}</td>
-                      <td className="py-3.5 px-4 text-right text-sm text-amber-400 font-black">₹{Math.round(data.summary.totalNetPayable).toLocaleString("en-IN")}</td>
+                      <td className="py-3.5 px-4 text-right text-white">₹{inr(data.summary.totalOutput)}</td>
+                      <td className="py-3.5 px-4 text-right text-purple-300">₹{inr(data.summary.totalInput)}</td>
+                      <td className="py-3.5 px-4 text-right text-slate-300">₹{inr(data.summary.adjCgst + data.summary.adjSgst + data.summary.adjIgst)}</td>
+                      <td className="py-3.5 px-4 text-right text-sm text-amber-400 font-black">₹{inr(data.summary.totalNetPayable)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -363,7 +356,7 @@ export default function GstReconciliationPage() {
                           <td className="py-3 px-3 text-slate-900 font-bold">{s.clientName}</td>
                           <td className="py-3 px-3 font-mono text-[11px] text-slate-600">{s.clientGstin || "Unregistered (B2C)"}</td>
                           <td className="py-3 px-3 text-right text-slate-700">₹{s.taxableValue.toLocaleString("en-IN")}</td>
-                          <td className="py-3 px-3 text-right text-amber-600 font-bold">₹{Math.round(s.cgstAmount + s.sgstAmount + s.igstAmount).toLocaleString("en-IN")}</td>
+                          <td className="py-3 px-3 text-right text-amber-600 font-bold">₹{inr(s.cgstAmount + s.sgstAmount + s.igstAmount)}</td>
                           <td className="py-3 px-3 text-right font-extrabold text-slate-900">₹{s.totalInvoiceAmount.toLocaleString("en-IN")}</td>
                         </tr>
                       ))}
@@ -402,7 +395,7 @@ export default function GstReconciliationPage() {
                           <td className="py-3 px-3 text-slate-600 font-mono">#{p.vendorInvoiceNumber} • {p.billDate}</td>
                           <td className="py-3 px-3 text-slate-700">{p.category}</td>
                           <td className="py-3 px-3 text-right text-slate-700">₹{p.taxableValue.toLocaleString("en-IN")}</td>
-                          <td className="py-3 px-3 text-right font-bold text-purple-700">₹{Math.round(p.cgstAmount + p.sgstAmount + p.igstAmount).toLocaleString("en-IN")}</td>
+                          <td className="py-3 px-3 text-right font-bold text-purple-700">₹{inr(p.cgstAmount + p.sgstAmount + p.igstAmount)}</td>
                           <td className="py-3 px-3 text-right font-extrabold text-slate-900">₹{p.totalBillAmount.toLocaleString("en-IN")}</td>
                         </tr>
                       ))}

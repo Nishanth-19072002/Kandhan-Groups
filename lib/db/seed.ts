@@ -15,12 +15,9 @@ async function seed() {
       phone: "+91 94883 44434",
       email: "kandhangroups@gmail.com",
       address: "Industrial Infrastructure, PMC & Civil Construction, Tamil Nadu, India",
-      gstin: "33AAAAA0000A1Z5",
-      pan: "AAAAA0000A",
-      bankName: "State Bank of India",
-      accountNumber: "123456789012",
-      ifscCode: "SBIN0001234",
-      branch: "Main Branch",
+      // GSTIN, PAN and bank accounts are entered in Company Settings — never seeded with placeholders
+      gstin: null,
+      pan: null,
       defaultTerms:
         "1. 50% advance upon Order Confirmation.\n2. 40% running payment based on stage completion.\n3. 10% balance upon final site handover.\n4. Standard 18% GST applicable on all taxable civil and finishing works.\n5. Rates are valid for 30 days from quote date.",
     });

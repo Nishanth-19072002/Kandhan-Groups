@@ -1,4 +1,6 @@
+import { deleteAttachmentsFor, deleteStoredFile, listAttachments } from "@/lib/server/services/attachments";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { db } from "@/lib/db";
 import {
   orderConfirmations,
@@ -6,13 +8,15 @@ import {
   purchaseBills,
   clients,
   quotations,
-  quotationRevisions,
   quotationItems,
-  companySettings,
-  companyBankAccounts,
+  enquiries,
+  auditLogs,
 } from "@/lib/db/schema";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { eq } from "drizzle-orm";
+import { badRequest, handler, newId, notFound, nowIso, parseBody } from "@/lib/server/api";
+import { getBankAccount, getCompany } from "@/lib/server/company";
+import { syncEnquiryStatus } from "@/lib/server/services/enquiries";
 
 export async function GET(
   req: Request,
@@ -31,7 +35,6 @@ export async function GET(
         id: orderConfirmations.id,
         orderNumber: orderConfirmations.orderNumber,
         clientPoReference: orderConfirmations.clientPoReference,
-        signedContractUrl: orderConfirmations.signedContractUrl,
         contractTerms: orderConfirmations.contractTerms,
         agreedContractValue: orderConfirmations.agreedContractValue,
         advanceAgreed: orderConfirmations.advanceAgreed,
@@ -53,133 +56,113 @@ export async function GET(
         confirmedRevisionId: orderConfirmations.confirmedRevisionId,
       })
       .from(orderConfirmations)
-      .innerJoin(clients, eq(orderConfirmations.clientId, clients.id))
       .innerJoin(quotations, eq(orderConfirmations.quotationId, quotations.id))
+      .innerJoin(enquiries, eq(quotations.enquiryId, enquiries.id))
+      .innerJoin(clients, eq(enquiries.clientId, clients.id))
       .where(eq(orderConfirmations.id, id));
 
     if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    // Fetch items from confirmed revision
-    const items = await db
-      .select()
-      .from(quotationItems)
-      .where(eq(quotationItems.revisionId, order.confirmedRevisionId))
-      .orderBy(quotationItems.itemOrder);
+    const [items, company, bankAccount] = await Promise.all([
+      db
+        .select()
+        .from(quotationItems)
+        .where(eq(quotationItems.revisionId, order.confirmedRevisionId))
+        .orderBy(quotationItems.itemOrder),
+      getCompany(),
+      getBankAccount(order.bankAccountId),
+    ]);
 
-    // Fetch company settings
-    const [company] = await db.select().from(companySettings).where(eq(companySettings.id, "primary"));
-
-    // Fetch bank account
-    let bankAccount = null;
-    if (order.bankAccountId) {
-      const [b] = await db.select().from(companyBankAccounts).where(eq(companyBankAccounts.id, order.bankAccountId));
-      bankAccount = b;
-    }
-    if (!bankAccount) {
-      const [defaultBank] = await db.select().from(companyBankAccounts).where(eq(companyBankAccounts.isDefault, true));
-      bankAccount = defaultBank;
-    }
-
-    return NextResponse.json({
-      order,
-      items,
-      company,
-      bankAccount,
-    });
+    const files = await listAttachments("ORDER", [order.id]);
+    return NextResponse.json({ order, items, company, bankAccount, attachments: files });
   } catch (error) {
     console.error("Fetch order error:", error);
     return NextResponse.json({ error: "Failed to fetch order" }, { status: 500 });
   }
 }
 
-export async function PUT(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+const orderUpdateSchema = z.object({
+  startDate: z.string().optional(),
+  expectedCompletionDate: z.string().optional().nullable(),
+  agreedContractValue: z.coerce.number().min(0).optional(),
+  advanceAgreed: z.coerce.number().min(0).optional(),
+  clientPoReference: z.string().max(200).optional().nullable(),
+  contractTerms: z.string().max(20000).optional().nullable(),
+  bankAccountId: z.string().optional().nullable(),
+  status: z.enum(["ACTIVE", "IN_PROGRESS", "COMPLETED", "ON_HOLD"]).optional(),
+  assignedEngineerId: z.string().optional().nullable(),
+});
 
-  const { id } = await params;
-
-  try {
-    const body = await req.json();
-    const {
-      startDate,
-      expectedCompletionDate,
-      agreedContractValue,
-      advanceAgreed,
-      clientPoReference,
-      signedContractUrl,
-      contractTerms,
-      bankAccountId,
-      status,
-      assignedEngineerId,
-    } = body;
-
-    await db
+export const PUT = handler<{ id: string }>({}, async ({ req, user, params }) => {
+  const b = await parseBody(req, orderUpdateSchema);
+  return db.transaction(async (tx) => {
+    const [order] = await tx.select().from(orderConfirmations).where(eq(orderConfirmations.id, params.id));
+    if (!order) throw notFound("Work Order");
+    await tx
       .update(orderConfirmations)
       .set({
-        startDate: startDate || undefined,
-        expectedCompletionDate: expectedCompletionDate !== undefined ? expectedCompletionDate : undefined,
-        agreedContractValue: agreedContractValue !== undefined ? Number(agreedContractValue) : undefined,
-        advanceAgreed: advanceAgreed !== undefined ? Number(advanceAgreed) : undefined,
-        clientPoReference: clientPoReference !== undefined ? clientPoReference : undefined,
-        signedContractUrl: signedContractUrl !== undefined ? signedContractUrl : undefined,
-        contractTerms: contractTerms !== undefined ? contractTerms : undefined,
-        bankAccountId: bankAccountId !== undefined ? bankAccountId : undefined,
-        status: status || undefined,
-        assignedEngineerId: assignedEngineerId !== undefined ? assignedEngineerId : undefined,
+        startDate: b.startDate || undefined,
+        expectedCompletionDate: b.expectedCompletionDate,
+        agreedContractValue: b.agreedContractValue,
+        advanceAgreed: b.advanceAgreed,
+        clientPoReference: b.clientPoReference,
+        contractTerms: b.contractTerms,
+        bankAccountId: b.bankAccountId,
+        status: b.status,
+        assignedEngineerId: b.assignedEngineerId,
       })
-      .where(eq(orderConfirmations.id, id));
+      .where(eq(orderConfirmations.id, params.id));
+    if (b.agreedContractValue !== undefined && b.agreedContractValue !== order.agreedContractValue) {
+      await tx.insert(auditLogs).values({
+        id: newId("aud"),
+        userId: user.id,
+        action: "EDIT_CONTRACT_VALUE",
+        entityType: "order_confirmations",
+        entityId: order.id,
+        details: `${order.orderNumber}: ₹${order.agreedContractValue} → ₹${b.agreedContractValue}`,
+      });
+    }
+    return { success: true };
+  });
+});
 
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error("Edit order error:", error);
-    return NextResponse.json({ error: "Failed to edit order" }, { status: 500 });
-  }
-}
+/** Deletes a work order and unlocks its quotation + enquiry so the pipeline stays consistent. */
+export const DELETE = handler<{ id: string }>({ permission: "orders.delete" }, async ({ user, params }) => {
+  let removedFiles: Awaited<ReturnType<typeof deleteAttachmentsFor>> = [];
+  const result = await db.transaction(async (tx) => {
+    const [order] = await tx.select().from(orderConfirmations).where(eq(orderConfirmations.id, params.id));
+    if (!order) throw notFound("Work Order");
 
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const { id } = await params;
-
-  try {
-    // Check if sales invoices exist for this order
-    const [invoice] = await db
-      .select()
+    const [invoice] = await tx
+      .select({ invoiceNumber: salesInvoices.invoiceNumber })
       .from(salesInvoices)
-      .where(eq(salesInvoices.orderConfirmationId, id));
-
+      .where(eq(salesInvoices.orderConfirmationId, params.id));
     if (invoice) {
-      return NextResponse.json(
-        { error: `Cannot delete order: Invoice ${invoice.invoiceNumber} is linked. Delete or unlink the invoice first.` },
-        { status: 400 }
-      );
+      throw badRequest(`Cannot delete order: Invoice ${invoice.invoiceNumber} is linked. Cancel or unlink the invoice first.`);
     }
 
-    // Unlink purchase bills
-    await db
-      .update(purchaseBills)
-      .set({ orderConfirmationId: null })
-      .where(eq(purchaseBills.orderConfirmationId, id));
-
-    // Delete order
-    await db.delete(orderConfirmations).where(eq(orderConfirmations.id, id));
-
-    return NextResponse.json({ success: true, message: "Order deleted successfully" });
-  } catch (error) {
-    console.error("Delete order error:", error);
-    return NextResponse.json({ error: "Failed to delete order" }, { status: 500 });
-  }
-}
+    await tx.update(purchaseBills).set({ orderConfirmationId: null }).where(eq(purchaseBills.orderConfirmationId, params.id));
+    removedFiles = await deleteAttachmentsFor(tx, "ORDER", [params.id]);
+    await tx.delete(orderConfirmations).where(eq(orderConfirmations.id, params.id));
+    await tx
+      .update(quotations)
+      .set({ status: "SENT_TO_CLIENT", updatedAt: nowIso() })
+      .where(eq(quotations.id, order.quotationId));
+    const [q] = await tx.select({ enquiryId: quotations.enquiryId }).from(quotations).where(eq(quotations.id, order.quotationId));
+    await syncEnquiryStatus(tx, q?.enquiryId);
+    await tx.insert(auditLogs).values({
+      id: newId("aud"),
+      userId: user.id,
+      action: "DELETE_WORK_ORDER",
+      entityType: "order_confirmations",
+      entityId: order.id,
+      details: `${order.orderNumber} deleted; quotation reopened`,
+    });
+    return { success: true, message: "Order deleted. The quotation is unlocked again." };
+  });
+  // Only remove stored files once the database change has committed
+  await Promise.all(removedFiles.map(deleteStoredFile));
+  return result;
+});

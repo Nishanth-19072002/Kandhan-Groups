@@ -1,32 +1,22 @@
 "use client";
 
+import RowMenu from "@/components/admin/RowMenu";
 import { useEffect, useState, useMemo } from "react";
 import {
   BookUser,
   Plus,
   Search,
-  Building,
   Phone,
-  Mail,
   MapPin,
-  Share2,
   Edit3,
-  Trash2,
-  X,
   AlertTriangle,
   RefreshCw,
   FolderTree,
   Filter,
-  CheckCircle2,
   Check,
   Tag,
   Settings2,
   Layers,
-  ChevronRight,
-  Info,
-  LayoutGrid,
-  Table as TableIcon,
-  Eye,
   Briefcase,
   Truck,
   Wrench,
@@ -733,7 +723,6 @@ export default function TradeNetworkPage() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold transition shadow-xs cursor-pointer"
             title="Add, edit, or delete civil materials, trade items, and search aliases"
           >
-            <Settings2 className="w-4 h-4 text-amber-600" />
             Manage Items & Aliases ({categories.length})
           </button>
 
@@ -742,7 +731,7 @@ export default function TradeNetworkPage() {
             onClick={openCreateContact}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition shadow-xs cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> + Add Trade Contact
+             + Add Trade Contact
           </button>
         </div>
       </div>
@@ -958,8 +947,7 @@ export default function TradeNetworkPage() {
               }`}
               title="Grid View"
             >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
+            Grid</button>
             <button
               suppressHydrationWarning
               onClick={() => setViewMode("TABLE")}
@@ -970,8 +958,7 @@ export default function TradeNetworkPage() {
               }`}
               title="Table View"
             >
-              <TableIcon className="w-4 h-4" />
-            </button>
+            Table View</button>
           </div>
         </div>
       </div>
@@ -996,7 +983,7 @@ export default function TradeNetworkPage() {
             onClick={openCreateContact}
             className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> + Add Trade Contact
+             + Add Trade Contact
           </button>
         </div>
       ) : viewMode === "GRID" ? (
@@ -1090,7 +1077,7 @@ export default function TradeNetworkPage() {
                     className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-xs"
                     title="Send WhatsApp"
                   >
-                    <Share2 className="w-3.5 h-3.5" /> WhatsApp
+                    WhatsApp
                   </button>
 
                   <a
@@ -1098,42 +1085,19 @@ export default function TradeNetworkPage() {
                     className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-xs"
                     title="Direct Phone Call"
                   >
-                    <Phone className="w-3.5 h-3.5" /> Call
+                    Call
                   </a>
                 </div>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    suppressHydrationWarning
-                    onClick={() => {
-                      setActiveContactView(c);
-                      setViewContactModalOpen(true);
-                    }}
-                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                    title="View Full Profile"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    suppressHydrationWarning
-                    onClick={() => openEditContact(c)}
-                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition cursor-pointer"
-                    title="Edit Contact"
-                  >
-                    <Edit3 className="w-3.5 h-3.5 text-amber-600" />
-                  </button>
-                  <button
-                    suppressHydrationWarning
-                    onClick={() => {
-                      setContactToDelete(c);
-                      setDeleteContactModalOpen(true);
-                    }}
-                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition cursor-pointer"
-                    title="Delete Contact"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <RowMenu
+                  items={[
+                    { label: "View full profile", onClick: () => { setActiveContactView(c); setViewContactModalOpen(true); } },
+                    { label: "Send WhatsApp", onClick: () => openWhatsApp(c) },
+                    { label: "Call", href: `tel:${c.phone}` },
+                    { label: "Edit contact", onClick: () => openEditContact(c), separator: true },
+                    { label: "Delete contact", onClick: () => { setContactToDelete(c); setDeleteContactModalOpen(true); }, danger: true },
+                  ]}
+                />
               </div>
             </div>
           ))}
@@ -1190,46 +1154,15 @@ export default function TradeNetworkPage() {
                       {c.description || "-"}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => {
-                            setActiveContactView(c);
-                            setViewContactModalOpen(true);
-                          }}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-                          title="View Profile"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openWhatsApp(c)}
-                          className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition"
-                          title="WhatsApp"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openEditContact(c)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
-                          title="Edit"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                        </button>
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => {
-                            setContactToDelete(c);
-                            setDeleteContactModalOpen(true);
-                          }}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <RowMenu
+                        items={[
+                          { label: "View full profile", onClick: () => { setActiveContactView(c); setViewContactModalOpen(true); } },
+                          { label: "Send WhatsApp", onClick: () => openWhatsApp(c) },
+                          { label: "Call", href: `tel:${c.phone}` },
+                          { label: "Edit contact", onClick: () => openEditContact(c), separator: true },
+                          { label: "Delete contact", onClick: () => { setContactToDelete(c); setDeleteContactModalOpen(true); }, danger: true },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -1264,8 +1197,7 @@ export default function TradeNetworkPage() {
                 onClick={() => setContactModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900 cursor-pointer"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleSaveContact} className="space-y-4">
@@ -1388,7 +1320,7 @@ export default function TradeNetworkPage() {
                     }}
                     className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg cursor-pointer self-start sm:self-auto"
                   >
-                    <Plus className="w-3.5 h-3.5" /> + Create New Item
+                     + Create New Item
                   </button>
                 </div>
 
@@ -1517,8 +1449,7 @@ export default function TradeNetworkPage() {
                               className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
                               title="Remove item"
                             >
-                              <X className="w-4 h-4" />
-                            </button>
+                            Close</button>
                           </div>
                         );
                       })}
@@ -1581,8 +1512,7 @@ export default function TradeNetworkPage() {
                 onClick={() => setInlineCatModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900 cursor-pointer"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleCreateInlineCategory} className="space-y-3.5">
@@ -1686,8 +1616,7 @@ export default function TradeNetworkPage() {
                 onClick={() => setManageCategoriesModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900 cursor-pointer"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             {categoryModalMode === "LIST" ? (
@@ -1729,7 +1658,7 @@ export default function TradeNetworkPage() {
                     }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-xs cursor-pointer shrink-0"
                   >
-                    <Plus className="w-3.5 h-3.5" /> + New Item
+                     + New Item
                   </button>
                 </div>
 
@@ -1777,18 +1706,18 @@ export default function TradeNetworkPage() {
                                     setCatFormDescription(cat.description || "");
                                     setCategoryModalMode("EDIT");
                                   }}
-                                  className="p-1 rounded text-amber-600 hover:bg-amber-50 cursor-pointer"
+                                  className="px-2 py-1 rounded text-xs font-semibold text-amber-700 hover:bg-amber-50 cursor-pointer"
                                   title="Edit Item"
                                 >
-                                  <Edit3 className="w-3.5 h-3.5" />
+                                  Edit
                                 </button>
                                 <button
                                   suppressHydrationWarning
                                   onClick={() => setCategoryToDelete(cat)}
-                                  className="p-1 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  className="px-2 py-1 rounded text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
                                   title="Delete Item"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  Delete
                                 </button>
                               </div>
                             </td>
@@ -2022,8 +1951,7 @@ export default function TradeNetworkPage() {
                 onClick={() => setViewContactModalOpen(false)}
                 className="p-1.5 text-slate-400 hover:text-slate-900 rounded-lg cursor-pointer"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <div className="space-y-4 text-xs">
@@ -2107,13 +2035,13 @@ export default function TradeNetworkPage() {
                     onClick={() => openWhatsApp(activeContactView)}
                     className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                   >
-                    <Share2 className="w-4 h-4" /> WhatsApp
+                     WhatsApp
                   </button>
                   <a
                     href={`tel:${activeContactView.phone}`}
                     className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                   >
-                    <Phone className="w-4 h-4" /> Call Now
+                     Call Now
                   </a>
                 </div>
 
@@ -2125,7 +2053,7 @@ export default function TradeNetworkPage() {
                   }}
                   className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                 >
-                  <Edit3 className="w-4 h-4" /> Edit
+                   Edit
                 </button>
               </div>
             </div>

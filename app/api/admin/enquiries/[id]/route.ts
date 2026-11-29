@@ -1,3 +1,12 @@
+import { z } from "zod";
+import { and, ne, sql } from "drizzle-orm";
+import { ApiError, badRequest, handler, newId, notFound, nowIso, parseBody } from "@/lib/server/api";
+import { canonicalPhone } from "@/lib/phone";
+import { cleanGstin } from "@/lib/server/services/clients";
+import { deleteAttachmentsFor, deleteStoredFile } from "@/lib/server/services/attachments";
+import { auditLogs } from "@/lib/db/schema";
+import { syncEnquiryStatus } from "@/lib/server/services/enquiries";
+import { todayIST } from "@/lib/server/sequences";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { enquiries, followups, clients, quotations } from "@/lib/db/schema";
@@ -19,6 +28,9 @@ export async function GET(
     const [enq] = await db
       .select({
         id: enquiries.id,
+        enquiryNumber: enquiries.enquiryNumber,
+        clientCode: clients.clientCode,
+        siteAddress: clients.siteAddress,
         workType: enquiries.workType,
         siteLocation: enquiries.siteLocation,
         description: enquiries.description,
@@ -48,145 +60,96 @@ export async function GET(
   }
 }
 
-export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const { id } = await params;
-
-  try {
-    const { status } = await req.json();
-
-    const validStatuses = [
-      "NEW",
-      "CONTACTED",
-      "SITE_VISIT_SCHEDULED",
-      "SITE_VISITED",
-      "QUOTATION_SENT",
-      "CONFIRMED",
-      "LOST",
-    ];
-
-    if (!validStatuses.includes(status)) {
-      return NextResponse.json({ error: "Invalid status value" }, { status: 400 });
+/** PATCH { action: "cancel" | "reopen" } — the only manual status changes. Everything else is automatic. */
+export const PATCH = handler<{ id: string }>({}, async ({ req, user, params }) => {
+  const { action, reason } = await parseBody(req, z.object({ action: z.enum(["cancel", "reopen"]), reason: z.string().max(1000).optional() }));
+  return db.transaction(async (tx) => {
+    const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, params.id));
+    if (!enq) throw notFound("Enquiry");
+    if (action === "cancel") {
+      if (enq.status === "CONFIRMED") throw badRequest("This enquiry has a work order. Delete or complete the work order instead of cancelling.");
+      await tx.update(enquiries).set({ status: "CANCELLED", updatedAt: nowIso() }).where(eq(enquiries.id, params.id));
+      await tx.insert(followups).values({
+        id: newId("fu"), enquiryId: params.id, entityType: "ENQUIRY", entityId: params.id, userId: user.id,
+        channel: "PHONE_CALL", notes: `Enquiry cancelled${reason ? ": " + reason : "."}`, followupDate: todayIST(),
+      });
+    } else {
+      await syncEnquiryStatus(tx, params.id, { reopen: true });
     }
+    const [after] = await tx.select({ status: enquiries.status }).from(enquiries).where(eq(enquiries.id, params.id));
+    return { success: true, status: after.status };
+  });
+});
 
-    await db
-      .update(enquiries)
-      .set({
-        status,
-        updatedAt: new Date().toISOString(),
-      })
-      .where(eq(enquiries.id, id));
+const editSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  phone: z.string().trim().min(8).max(20).optional(),
+  email: z.string().trim().max(120).optional().nullable(),
+  companyName: z.string().trim().max(160).optional().nullable(),
+  gstin: z.string().trim().max(15).optional().nullable(),
+  workType: z.string().trim().min(2).max(120).optional(),
+  siteLocation: z.string().trim().min(1).max(500).optional(),
+  description: z.string().max(5000).optional().nullable(),
+  estimatedBudget: z.coerce.number().min(0).optional().nullable(),
+});
 
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error("Update enquiry error:", error);
-    return NextResponse.json({ error: "Failed to update enquiry" }, { status: 500 });
-  }
-}
+export const PUT = handler<{ id: string }>({}, async ({ req, params }) => {
+  const b = await parseBody(req, editSchema);
+  return db.transaction(async (tx) => {
+    const [existing] = await tx.select({ clientId: enquiries.clientId }).from(enquiries).where(eq(enquiries.id, params.id));
+    if (!existing) throw notFound("Enquiry");
 
-export async function PUT(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const { id } = await params;
-
-  try {
-    const body = await req.json();
-    const {
-      name,
-      phone,
-      email,
-      companyName,
-      gstin,
-      workType,
-      siteLocation,
-      description,
-      estimatedBudget,
-      status,
-    } = body;
-
-    const [existing] = await db
-      .select({ clientId: enquiries.clientId })
-      .from(enquiries)
-      .where(eq(enquiries.id, id));
-
-    if (!existing) {
-      return NextResponse.json({ error: "Enquiry not found" }, { status: 404 });
-    }
-
-    // Update client details if provided
-    if (name || phone || email || companyName || gstin) {
-      await db
+    if (b.name || b.phone || b.email !== undefined || b.companyName !== undefined || b.gstin !== undefined) {
+      const phone = b.phone ? canonicalPhone(b.phone) : undefined;
+      if (phone) {
+        const [other] = await tx.select().from(clients).where(and(eq(clients.phone, phone), ne(clients.id, existing.clientId)));
+        if (other) throw new ApiError(409, `Another client already uses this phone: ${other.name} (${other.clientCode || other.id}).`);
+      }
+      await tx
         .update(clients)
         .set({
-          name: name || undefined,
-          phone: phone || undefined,
-          email: email !== undefined ? email : undefined,
-          companyName: companyName !== undefined ? companyName : undefined,
-          gstin: gstin !== undefined ? gstin : undefined,
+          name: b.name || undefined,
+          phone,
+          email: b.email !== undefined ? b.email || null : undefined,
+          companyName: b.companyName !== undefined ? b.companyName || null : undefined,
+          gstin: b.gstin !== undefined ? cleanGstin(b.gstin) : undefined,
         })
         .where(eq(clients.id, existing.clientId));
     }
 
-    // Update enquiry fields
-    await db
+    await tx
       .update(enquiries)
       .set({
-        workType: workType || undefined,
-        siteLocation: siteLocation || undefined,
-        description: description !== undefined ? description : undefined,
-        estimatedBudget: estimatedBudget !== undefined ? Number(estimatedBudget) : undefined,
-        status: status || undefined,
-        updatedAt: new Date().toISOString(),
+        workType: b.workType || undefined,
+        siteLocation: b.siteLocation || undefined,
+        description: b.description !== undefined ? b.description : undefined,
+        estimatedBudget: b.estimatedBudget !== undefined ? b.estimatedBudget : undefined,
+        updatedAt: nowIso(),
       })
-      .where(eq(enquiries.id, id));
+      .where(eq(enquiries.id, params.id));
+    return { success: true };
+  });
+});
 
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error("Edit enquiry error:", error);
-    return NextResponse.json({ error: "Failed to edit enquiry" }, { status: 500 });
-  }
-}
-
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const { id } = await params;
-
-  try {
-    // Unlink any quotation referencing this enquiry
-    await db
-      .update(quotations)
-      .set({ enquiryId: null })
-      .where(eq(quotations.enquiryId, id));
-
-    // Delete followups
-    await db.delete(followups).where(eq(followups.enquiryId, id));
-
-    // Delete enquiry
-    await db.delete(enquiries).where(eq(enquiries.id, id));
-
-    return NextResponse.json({ success: true, message: "Enquiry deleted successfully" });
-  } catch (error) {
-    console.error("Delete enquiry error:", error);
-    return NextResponse.json({ error: "Failed to delete enquiry" }, { status: 500 });
-  }
-}
+/** An enquiry is the root of its documents: it can only be deleted once it has no quotations. */
+export const DELETE = handler<{ id: string }>({}, async ({ user, params }) => {
+  let files: Awaited<ReturnType<typeof deleteAttachmentsFor>> = [];
+  const result = await db.transaction(async (tx) => {
+    const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, params.id));
+    if (!enq) throw notFound("Enquiry");
+    const [q] = await tx.select({ n: sql<number>`count(*)` }).from(quotations).where(eq(quotations.enquiryId, params.id));
+    if (Number(q?.n) > 0) {
+      throw badRequest(`This enquiry has ${q.n} quotation(s). Delete them first, or cancel the enquiry instead.`);
+    }
+    await tx.delete(followups).where(eq(followups.enquiryId, params.id));
+    files = await deleteAttachmentsFor(tx, "ENQUIRY", [params.id]);
+    await tx.delete(enquiries).where(eq(enquiries.id, params.id));
+    await tx.insert(auditLogs).values({
+      id: newId("aud"), userId: user.id, action: "DELETE_ENQUIRY", entityType: "enquiries", entityId: params.id,
+      details: `${enq.enquiryNumber || params.id} deleted`,
+    });
+    return { success: true, message: "Enquiry deleted successfully" };
+  });
+  await Promise.all(files.map(deleteStoredFile));
+  return result;
+});

@@ -3,21 +3,9 @@ import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { enquirySchema, type Enquiry } from "@/lib/validation";
 import { siteConfig } from "@/lib/siteConfig";
+import { clientIp, rateLimit } from "@/lib/server/rateLimit";
 
 export const runtime = "nodejs";
-
-/* In-memory rate limiter */
-const hits = new Map<string, { count: number; ts: number }>();
-function rateLimited(ip: string) {
-  const now = Date.now();
-  const entry = hits.get(ip);
-  if (!entry || now - entry.ts > 60_000) {
-    hits.set(ip, { count: 1, ts: now });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > 10;
-}
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -162,8 +150,9 @@ async function sendTelegramAlert(d: Enquiry) {
 }
 
 export async function POST(req: Request) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (rateLimited(ip)) {
+  const ip = clientIp(req);
+  // 5 enquiries per 10 minutes per visitor, shared across all serverless instances
+  if (!(await rateLimit(`enquiry:${ip}`, 5, 600)).ok) {
     return NextResponse.json({ ok: false, error: "Too many requests. Please try again in a minute." }, { status: 429 });
   }
 

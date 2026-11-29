@@ -9,18 +9,14 @@ import {
   purchaseBills,
   clients,
 } from "@/lib/db/schema";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, and, ne } from "drizzle-orm";
 import Link from "next/link";
 import {
   Users,
-  Contact,
   FileSpreadsheet,
   FileCheck2,
-  Receipt,
   ShoppingCart,
   Calculator,
-  ArrowUpRight,
-  Plus,
   Sparkles,
 } from "lucide-react";
 
@@ -58,6 +54,7 @@ export default async function AdminDashboardPage() {
             outputGst: sql<number>`coalesce(sum(${salesInvoices.cgstAmount} + ${salesInvoices.sgstAmount} + ${salesInvoices.igstAmount}), 0)`,
           })
           .from(salesInvoices)
+          .where(and(ne(salesInvoices.invoiceType, "PROFORMA"), eq(salesInvoices.status, "ACTIVE")))
       : Promise.resolve([{ totalSales: 0, outputGst: 0 }]),
     isFinanceUser
       ? db
@@ -110,14 +107,12 @@ export default async function AdminDashboardPage() {
               href="/admin/quotations"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow-lg shadow-amber-500/25"
             >
-              <Plus className="w-4 h-4" />
               New Quotation
             </Link>
             <Link
               href="/admin/enquiries"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-white font-semibold text-xs transition border border-slate-700"
             >
-              <Users className="w-4 h-4" />
               View Leads
             </Link>
           </div>
@@ -144,7 +139,7 @@ export default async function AdminDashboardPage() {
             href="/admin/enquiries"
             className="mt-4 text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
           >
-            Manage Pipeline <ArrowUpRight className="w-3.5 h-3.5" />
+            Manage Pipeline 
           </Link>
         </div>
 
@@ -166,7 +161,7 @@ export default async function AdminDashboardPage() {
             href="/admin/quotations"
             className="mt-4 text-xs font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1"
           >
-            Quotation Engine <ArrowUpRight className="w-3.5 h-3.5" />
+            Quotation Engine 
           </Link>
         </div>
 
@@ -188,7 +183,7 @@ export default async function AdminDashboardPage() {
             href="/admin/orders"
             className="mt-4 text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
           >
-            Work Orders <ArrowUpRight className="w-3.5 h-3.5" />
+            Work Orders 
           </Link>
         </div>
 
@@ -216,7 +211,7 @@ export default async function AdminDashboardPage() {
               href="/admin/gst"
               className="mt-4 text-xs font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1"
             >
-              GST Filing Dashboard <ArrowUpRight className="w-3.5 h-3.5" />
+              GST Filing Dashboard 
             </Link>
           </div>
         ) : (
@@ -235,7 +230,7 @@ export default async function AdminDashboardPage() {
               href="/admin/purchases"
               className="mt-4 text-xs font-bold text-purple-600 hover:text-purple-700 flex items-center gap-1"
             >
-              Upload Material Bill <ArrowUpRight className="w-3.5 h-3.5" />
+              Upload Material Bill 
             </Link>
           </div>
         )}
@@ -252,7 +247,6 @@ export default async function AdminDashboardPage() {
             className="p-4 rounded-xl bg-white hover:bg-amber-50/50 border border-slate-200 hover:border-amber-200 shadow-xs transition flex flex-col items-center text-center group"
           >
             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 group-hover:bg-amber-500 group-hover:text-slate-950 transition flex items-center justify-center mb-2 font-bold shadow-xs">
-              <Contact className="w-5 h-5" />
             </div>
             <span className="text-xs font-bold text-slate-800">Clients Directory</span>
           </Link>
@@ -262,7 +256,6 @@ export default async function AdminDashboardPage() {
             className="p-4 rounded-xl bg-white hover:bg-blue-50/50 border border-slate-200 hover:border-blue-200 shadow-xs transition flex flex-col items-center text-center group"
           >
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition flex items-center justify-center mb-2 font-bold shadow-xs">
-              <Users className="w-5 h-5" />
             </div>
             <span className="text-xs font-bold text-slate-800">New Client / Lead</span>
           </Link>
@@ -272,7 +265,6 @@ export default async function AdminDashboardPage() {
             className="p-4 rounded-xl bg-white hover:bg-amber-50/50 border border-slate-200 hover:border-amber-200 shadow-xs transition flex flex-col items-center text-center group"
           >
             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-slate-950 transition flex items-center justify-center mb-2 font-bold shadow-xs">
-              <FileSpreadsheet className="w-5 h-5" />
             </div>
             <span className="text-xs font-bold text-slate-800">Quotation Maker</span>
           </Link>
@@ -282,7 +274,6 @@ export default async function AdminDashboardPage() {
             className="p-4 rounded-xl bg-white hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-200 shadow-xs transition flex flex-col items-center text-center group"
           >
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition flex items-center justify-center mb-2 font-bold shadow-xs">
-              <FileCheck2 className="w-5 h-5" />
             </div>
             <span className="text-xs font-bold text-slate-800">Work Orders</span>
           </Link>
@@ -293,7 +284,6 @@ export default async function AdminDashboardPage() {
               className="p-4 rounded-xl bg-white hover:bg-cyan-50/50 border border-slate-200 hover:border-cyan-200 shadow-xs transition flex flex-col items-center text-center group"
             >
               <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 group-hover:bg-cyan-600 group-hover:text-white transition flex items-center justify-center mb-2 font-bold shadow-xs">
-                <Receipt className="w-5 h-5" />
               </div>
               <span className="text-xs font-bold text-slate-800">Tax Invoices</span>
             </Link>
@@ -304,7 +294,6 @@ export default async function AdminDashboardPage() {
             className="p-4 rounded-xl bg-white hover:bg-purple-50/50 border border-slate-200 hover:border-purple-200 shadow-xs transition flex flex-col items-center text-center group"
           >
             <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 group-hover:bg-purple-600 group-hover:text-white transition flex items-center justify-center mb-2 font-bold shadow-xs">
-              <ShoppingCart className="w-5 h-5" />
             </div>
             <span className="text-xs font-bold text-slate-800">Site Bill Upload</span>
           </Link>
@@ -315,7 +304,6 @@ export default async function AdminDashboardPage() {
               className="p-4 rounded-xl bg-white hover:bg-rose-50/50 border border-slate-200 hover:border-rose-200 shadow-xs transition flex flex-col items-center text-center group"
             >
               <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition flex items-center justify-center mb-2 font-bold shadow-xs">
-                <Calculator className="w-5 h-5" />
               </div>
               <span className="text-xs font-bold text-slate-800">GST Filing & CA</span>
             </Link>
@@ -374,7 +362,7 @@ export default async function AdminDashboardPage() {
                     </td>
                     <td className="py-3.5 px-3 text-right">
                       <Link
-                        href={`/admin/quotations?enquiryId=${enq.id}`}
+                        href={`/admin/quotations/new?enquiryId=${enq.id}`}
                         className="text-amber-600 hover:text-amber-700 font-bold text-[11px]"
                       >
                         Create Quote →

@@ -1,19 +1,13 @@
 "use client";
 
+import RowMenu from "@/components/admin/RowMenu";
 import { useEffect, useState } from "react";
 import {
   ShieldCheck,
-  Plus,
   Search,
-  UserCheck,
-  UserX,
-  Trash2,
   KeyRound,
   Mail,
   Phone,
-  HardHat,
-  X,
-  CheckCircle2,
   AlertCircle,
   RefreshCw,
   AlertTriangle,
@@ -308,8 +302,7 @@ export default function UsersManagementPage() {
             className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900 shadow-xs transition cursor-pointer"
             title="Refresh List"
           >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          Refresh</button>
           <button
             suppressHydrationWarning
             onClick={() => {
@@ -318,7 +311,6 @@ export default function UsersManagementPage() {
             }}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-lg shadow-amber-500/20 transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
             Add Team Member
           </button>
         </div>
@@ -483,44 +475,24 @@ export default function UsersManagementPage() {
                         {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "-"}
                       </td>
 
-                      {/* Actions: Edit, Reset Password, Delete */}
+                      {/* Actions */}
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Edit User Details (Name, Username, Role) */}
-                          <button
-                            suppressHydrationWarning
-                            onClick={() => openEditModal(u)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                            title="Edit User Details / Username"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-600" />
-                          </button>
-
-                          {/* Reset Password */}
-                          <button
-                            suppressHydrationWarning
-                            onClick={() => {
-                              setTargetUser(u);
-                              setNewPassword("");
-                              setResetModalOpen(true);
-                            }}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition cursor-pointer"
-                            title="Reset Staff Password"
-                          >
-                            <KeyRound className="w-3.5 h-3.5 text-amber-500" />
-                          </button>
-
-                          {/* Delete Account */}
-                          <button
-                            suppressHydrationWarning
-                            onClick={() => openDeleteModal(u)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition cursor-pointer"
-                            title="Delete User Account"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <RowMenu
+                          items={[
+                            { label: "Edit user", onClick: () => openEditModal(u) },
+                            {
+                              label: "Reset password",
+                              onClick: () => {
+                                setTargetUser(u);
+                                setNewPassword("");
+                                setResetModalOpen(true);
+                              },
+                            },
+                            { label: "Delete user", onClick: () => openDeleteModal(u), danger: true, separator: true },
+                          ]}
+                        />
                       </td>
+
                     </tr>
                   );
                 })}
@@ -596,8 +568,7 @@ export default function UsersManagementPage() {
                 onClick={() => setResetModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <p className="text-xs text-slate-400 mb-4">
@@ -660,8 +631,7 @@ export default function UsersManagementPage() {
                 onClick={() => setCreateModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             {createError && (
@@ -787,8 +757,7 @@ export default function UsersManagementPage() {
                 onClick={() => setEditModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900 cursor-pointer"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             {editError && (

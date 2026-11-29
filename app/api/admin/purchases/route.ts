@@ -1,9 +1,12 @@
+import { badRequest, handler, newId, parseBody } from "@/lib/server/api";
+import { assertNotDuplicate, billSchema, billTax } from "@/lib/server/services/purchases";
+import { can } from "@/lib/permissions";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { purchaseBills, vendors, orderConfirmations, billAttachments } from "@/lib/db/schema";
+import { purchaseBills, vendors, orderConfirmations } from "@/lib/db/schema";
+import { listAttachments } from "@/lib/server/services/attachments";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { eq, desc } from "drizzle-orm";
-import crypto from "crypto";
 
 export async function GET() {
   const user = await getAuthenticatedUser();
@@ -39,19 +42,11 @@ export async function GET() {
       .leftJoin(orderConfirmations, eq(purchaseBills.orderConfirmationId, orderConfirmations.id))
       .orderBy(desc(purchaseBills.createdAt));
 
-    // Fetch attachments for each bill
-    const billsWithAttachments = await Promise.all(
-      list.map(async (b) => {
-        const attachments = await db
-          .select()
-          .from(billAttachments)
-          .where(eq(billAttachments.purchaseBillId, b.id));
-        return {
-          ...b,
-          attachments,
-        };
-      })
-    );
+    // All bill files in ONE query (was one query per bill)
+    const files = await listAttachments("PURCHASE_BILL", list.map((b) => b.id));
+    const byBill = new Map<string, typeof files>();
+    for (const f of files) byBill.set(f.entityId, [...(byBill.get(f.entityId) || []), f]);
+    const billsWithAttachments = list.map((b) => ({ ...b, attachments: byBill.get(b.id) || [] }));
 
     return NextResponse.json({ purchases: billsWithAttachments });
   } catch (error) {
@@ -60,89 +55,40 @@ export async function GET() {
   }
 }
 
-export async function POST(req: Request) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
 
-  try {
-    const body = await req.json();
-    const {
-      vendorId,
-      orderConfirmationId,
-      vendorInvoiceNumber,
-      billDate,
-      category,
-      taxableValue,
-      gstRate = 18.0,
-      isInterState = false,
-      itcEligibility = "ELIGIBLE",
-      fileUrl,
-      fileName,
-    } = body;
 
-    if (!vendorId || !vendorInvoiceNumber || !billDate || !taxableValue || !category) {
-      return NextResponse.json(
-        { error: "Vendor, bill number, date, category, and taxable value are required" },
-        { status: 400 }
-      );
-    }
+export const POST = handler({}, async ({ req, user }) => {
+  const b = await parseBody(req, billSchema);
+  const taxable = b.taxableValue ?? b.taxableAmount;
+  if (!taxable) throw badRequest("Taxable value is required");
 
-    const numTaxable = Number(taxableValue);
-    const gstTotal = Math.round((numTaxable * (Number(gstRate) / 100)) * 100) / 100;
-
-    let cgstAmount = 0;
-    let sgstAmount = 0;
-    let igstAmount = 0;
-
-    if (isInterState) {
-      igstAmount = gstTotal;
-    } else {
-      cgstAmount = Math.round((gstTotal / 2) * 100) / 100;
-      sgstAmount = cgstAmount;
-    }
-
-    const totalBillAmount = Math.round(numTaxable + gstTotal);
-
-    const billId = "pb_" + crypto.randomUUID().slice(0, 8);
-    await db.insert(purchaseBills).values({
+  return db.transaction(async (tx) => {
+    await assertNotDuplicate(tx, b.vendorId, b.vendorInvoiceNumber);
+    const tax = await billTax(tx, b.vendorId, taxable, b.gstRate, b.isInterState);
+    const itcEligibility = b.itcEligibility || "ELIGIBLE";
+    const billId = newId("pb");
+    await tx.insert(purchaseBills).values({
       id: billId,
-      vendorId,
-      orderConfirmationId: orderConfirmationId || null,
-      vendorInvoiceNumber: vendorInvoiceNumber.trim(),
-      billDate,
-      category,
-      taxableValue: numTaxable,
-      cgstAmount,
-      sgstAmount,
-      igstAmount,
-      totalBillAmount,
+      vendorId: b.vendorId,
+      orderConfirmationId: b.orderConfirmationId || null,
+      vendorInvoiceNumber: b.vendorInvoiceNumber,
+      billDate: b.billDate,
+      category: b.category,
+      taxableValue: tax.taxableValue,
+      cgstAmount: tax.cgstAmount,
+      sgstAmount: tax.sgstAmount,
+      igstAmount: tax.igstAmount,
+      totalBillAmount: tax.grandTotal,
       itcEligibility,
       paymentStatus: "UNPAID",
-      verifiedByAccountant: user.role === "ACCOUNTANT" || user.role === "SUPER_ADMIN" ? 1 : 0,
+      verifiedByAccountant: can(user.role, "purchases.verify") ? 1 : 0,
       createdByUserId: user.id,
     });
-
-    // If an image/file was attached, record it
-    if (fileUrl) {
-      await db.insert(billAttachments).values({
-        id: "att_" + crypto.randomUUID().slice(0, 8),
-        purchaseBillId: billId,
-        fileName: fileName || "bill_receipt.jpg",
-        fileUrl,
-      });
-    }
-
-    return NextResponse.json({
+    return {
       success: true,
       billId,
-      totalBillAmount,
-      itcClaimable: itcEligibility === "ELIGIBLE" ? gstTotal : 0,
-    });
-  } catch (error) {
-    console.error("Create purchase bill error:", error);
-    return NextResponse.json({ error: "Failed to create purchase bill" }, { status: 500 });
-  }
-}
-
+      totalBillAmount: tax.grandTotal,
+      itcClaimable: itcEligibility === "ELIGIBLE" ? tax.totalTax : 0,
+    };
+  });
+});

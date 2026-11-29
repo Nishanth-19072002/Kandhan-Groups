@@ -1,53 +1,28 @@
 import { db } from "./db";
-import { clients, enquiries } from "./db/schema";
-import { eq } from "drizzle-orm";
 import type { Enquiry } from "./validation";
+import { findOrCreateClient } from "./server/services/clients";
+import { createEnquiry } from "./server/services/enquiries";
 
+/** Website enquiry → (existing or new) client + numbered enquiry, atomically. */
 export async function saveEnquiryToCRM(d: Enquiry) {
   try {
-    const cleanPhone = d.phone.trim();
-    // 1. Check if client already exists with this phone
-    let [client] = await db.select().from(clients).where(eq(clients.phone, cleanPhone));
-
-    if (!client) {
-      const clientId = "cli_" + crypto.randomUUID().slice(0, 8);
-      await db.insert(clients).values({
-        id: clientId,
-        name: d.name.trim(),
-        phone: cleanPhone,
-        email: d.email ? d.email.trim().toLowerCase() : null,
-        companyName: null,
+    const result = await db.transaction(async (tx) => {
+      const client = await findOrCreateClient(tx, {
+        name: d.name,
+        phone: d.phone,
+        email: d.email || null,
       });
-
-      client = {
-        id: clientId,
-        name: d.name.trim(),
-        phone: cleanPhone,
-        email: d.email ? d.email.trim().toLowerCase() : null,
-        companyName: null,
-        gstin: null,
-        billingAddress: null,
-        siteAddress: null,
-        createdAt: new Date().toISOString(),
-      };
-    }
-
-    // 2. Insert Enquiry linked to this client
-    const enquiryId = "enq_" + crypto.randomUUID().slice(0, 8);
-    await db.insert(enquiries).values({
-      id: enquiryId,
-      clientId: client.id,
-      workType: d.workType,
-      siteLocation: "Public Website Form",
-      description: d.message || "Enquiry submitted via website form.",
-      status: "NEW",
+      return createEnquiry(tx, {
+        clientId: client.id,
+        workType: d.workType,
+        siteLocation: "Website",
+        description: [`Website enquiry — ${d.workType}`, d.message?.trim()].filter(Boolean).join(". "),
+      });
     });
-
-    console.log(`[CRM] Auto-saved website enquiry ${enquiryId} for client ${client.name}`);
-    return enquiryId;
+    console.log(`[CRM] Website enquiry saved: ${result.enquiryNumber}`);
+    return result.id;
   } catch (err) {
     console.error("[CRM Error] Failed to auto-save enquiry to database:", err);
     return null;
   }
 }
-

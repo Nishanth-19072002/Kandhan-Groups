@@ -1,109 +1,123 @@
-# 🏗️ Kandhan Groups — Landing Page & Digital Platform
+# Kandhan Groups — Website & Business Suite
 
-A futuristic, high-performance landing page for **Kandhan Groups**, an end-to-end civil construction, industrial infrastructure, and Project Management Consultancy (PMC) firm.
+One Next.js 15 app with two halves:
 
-Built with **Next.js 15 (App Router)**, **Tailwind CSS v4**, **Framer Motion**, **React Three Fiber (Three.js)**, and **Lenis** smooth scrolling.
+| Part | Path | What it is |
+|---|---|---|
+| Marketing site | `/` | Landing page, 3D hero, enquiry widget → saves the enquiry into the CRM + email/WhatsApp alert |
+| Business suite | `/admin` | Clients → Enquiries → Quotations → Work Orders → Invoices → Payments, site purchases, GST, files |
 
----
-
-## ✨ Key Features
-
-1. **"The Blueprint Comes Alive" Intro Loader**:
-   - Animated SVG blueprint lines draw out the Kandhan Groups building and logo mark, transitioning into the full experience.
-2. **Interactive Site Engineer Guide Character**:
-   - Custom vector SVG character with full skeletal/limb animation states (`walk`, `wave`, `pull`, `point`, `thumbs-up`).
-   - Welcomes visitors, guides them through services, and hoists down the services site board with a rope-pull animation.
-3. **Hero with 3D Holographic Wireframe Tower**:
-   - Interactive 3D wireframe building built with React Three Fiber, mouse parallax, and scanning plane.
-4. **Complete Services & Detailed Expertise**:
-   - Industrial & Factory Civil Works, Residential Construction, Commercial Buildings, Painting & Finishing, Plumbing, Electrical, Renovation, Waterproofing, Interior Works.
-   - Interactive domain tabs with custom AI-generated architectural and industrial concept visuals.
-5. **PMC Model Visualization**:
-   - Shows how Kandhan Groups manages specialist contractors with single-point contact and single consolidated billing.
-6. **"Who Built This Website?" — Tech & Architecture Showcase**:
-   - Dedicated showcase highlighting that Kandhan Groups also offers architectural design and custom software/website development solutions.
-7. **Always-Accessible Floating Enquiry Widget**:
-   - Persistent bottom-right floating avatar with periodic friendly speech nudges.
-   - Opens a quick enquiry dialog capturing Name, Type of Work, Phone, Email, and Project Details.
-8. **Instant WhatsApp + Email Enquiry Delivery (100% Free)**:
-   - Serverless route (`/api/enquiry`) with rate limiting and honeypot spam protection.
-   - Dispatches formatted emails via Gmail SMTP and instant WhatsApp messages via CallMeBot.
+Stack: Next.js 15 (App Router) · React 19 · Tailwind v4 · Drizzle ORM · Turso/libSQL · Vercel (Mumbai `bom1`) · Vercel Blob (private files).
 
 ---
 
-## 🚀 Quick Start (Local Development)
+## The business flow (and how the data is linked)
+
+```
+Client (KG/C/0001)
+ └─ Enquiry (KG/ENQ/26-27/001) ── follow-ups (can be about the enquiry, a quote, the WO or an invoice)
+     └─ Quotation (KG/Q/26-27/001)
+         └─ Revisions R1, R2, R3 … (frozen history; the current one is what the client sees)
+             └─ Confirm ──► Work Order (KG/WO/26-27/001)  ◄── client PO / contract / drawings uploaded here
+                              ├─ Proforma (KG/PI/26-27/001)   advance demand, not a GST supply
+                              ├─ Tax invoices (KG/INV/26-27/001) ── payments (receipts)
+                              └─ Site purchase bills (vendor bills, ITC)
+```
+
+Rules enforced by the API (not just the UI):
+
+- **Every quotation belongs to an enquiry.** A "direct" quote opens an enquiry automatically, so history is never broken.
+- **Every new invoice belongs to a work order.** The client and quotation on an invoice are copied from the work order, never typed in.
+- **A confirmed quotation is locked.** Confirming twice still creates one work order (unique index + transaction).
+- **No over-billing.** Tax invoices on a work order can't exceed its ex-GST value.
+- **Issued tax invoices are cancelled, never deleted** (GST record keeping). Cancelled numbers are never reused.
+- **One client per phone number.** Phones are stored in one format (`+916363902388`), so the same person is never saved twice.
+- **An enquiry with quotations can't be deleted** (mark it LOST instead).
+
+**One chain of links, nothing stored twice:** a quotation stores only its `enquiry_id`; a work order stores only its `quotation_id` (+ the exact confirmed version). The client is always reached through the chain (work order → quotation → enquiry → client). Invoices keep the client as the billed party for GST records.
+
+**Project file** (`/admin/file?type=ORDER&id=…`) — open from any enquiry, quotation, work order or invoice row. It shows the whole chain: client, follow-ups, every quotation and revision, the work order with its client PO, invoices with payments, site purchases, all files, the money summary (contract / invoiced / received / outstanding / margin) and the activity log.
+
+### Numbering
+`{PREFIX}/{TYPE}/{FY}/{NNN}`, e.g. `KG/INV/26-27/001` (≤ 16 characters, the GST limit). One gap-free counter per document type per Indian financial year (April–March), allocated inside the same transaction as the insert. The prefix is set in **Company Settings**. Old numbers like `KG-INV-2026-001` stay as they are.
+
+### Money & GST
+- All maths in integer paise (`lib/tax.ts`), shared by the server and the on-screen previews.
+- CGST+SGST vs IGST is decided by comparing the company and client/vendor GSTIN state codes.
+- GST set-off follows the statutory order (IGST credit → IGST, CGST, SGST; CGST ↛ SGST).
+- Proformas and cancelled invoices are excluded from GSTR-1 totals.
+
+### Files (attachments)
+One `attachments` table for every file on every document (`CLIENT_PO`, `CONTRACT`, `DRAWING`, `SITE_PHOTO`, `BILL`, `PAYMENT_PROOF`, `OTHER`).
+- **Production:** the browser uploads straight to a **private** Vercel Blob store using a one-file, 10-minute token (no 4.5 MB limit; max 20 MB; PDF/images/Office). Files are only served through `/api/admin/attachments/:id/file` to signed-in staff.
+- **Development:** without `BLOB_READ_WRITE_TOKEN`, files go to `public/uploads/` (git-ignored).
+
+### Roles
+Defined once in `lib/permissions.ts` and enforced in middleware (pages **and** `/api/admin/*`) and inside handlers.
+
+| | Super Admin | Accountant | Site Engineer |
+|---|:-:|:-:|:-:|
+| Clients, enquiries, quotations, work orders, purchases, files | ✓ | ✓ | ✓ |
+| Confirm quotation / issue work order | ✓ | ✓ | |
+| Invoices, payments, GST | ✓ | ✓ | |
+| Verify / delete purchase bills | ✓ | ✓ | |
+| Delete clients / work orders, bank accounts, users, settings, backups | ✓ | | |
+
+---
+
+## Code layout
+
+```
+app/api/admin/*        thin route handlers (auth + validation via lib/server/api.ts → handler())
+lib/server/services/*  business logic, each write in one DB transaction
+lib/server/sequences.ts gap-free document numbers
+lib/tax.ts             GST / money maths       lib/phone.ts  phone format
+lib/permissions.ts     role rules              lib/format.ts ₹ formatting
+lib/db/schema.ts       Drizzle schema          migrations/   versioned DB migrations
+components/admin/AttachmentsPanel.tsx  upload/view files on any document
+```
+
+---
+
+## Setup
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Copy environment file
-cp .env.example .env.local
-
-# 3. Start local development server
+cp .env.example .env.local   # fill in values
+npm run db:migrate           # brings the local kandhan_dev.db up to date
 npm run dev
 ```
 
-Visit [http://localhost:3000](http://localhost:3000) to view the site.
+`npm run dev` compiles each page the first time you open it (1–8 s on a laptop). To see real speed locally, use `npm run preview` (production build: pages ~40–70 ms).
 
----
+> ⚠️ If `.env.local` has `TURSO_DATABASE_URL`, `npm run dev` uses the **production** database. Keep it commented out for local work; `npm run db:migrate:prod` reads `PROD_TURSO_DATABASE_URL` / `PROD_TURSO_AUTH_TOKEN` instead.
 
-## ⚙️ Configuration & Customization
+### Environment variables
 
-### 1. Company Information & Branding
-All company details, phone numbers, email addresses, and services are centralized in a single file:
-👉 [`lib/siteConfig.ts`](file:///c:/Users/user/Desktop/petty%20user%20mannual/personal/KandhanGroups/lib/siteConfig.ts)
+| Variable | Required | Purpose |
+|---|---|---|
+| `ADMIN_JWT_SECRET` | **yes (prod)** | 32+ random chars; signs admin sessions. Admin login is disabled in production without it. |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | prod | Turso database |
+| `BLOB_READ_WRITE_TOKEN` | prod | Added automatically when you connect a **private** Vercel Blob store to the project |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `ENQUIRY_TO_EMAIL` | optional | Website enquiry e-mails |
+| `WHATSAPP_PHONE`, `CALLMEBOT_APIKEY` | optional | Website enquiry WhatsApp alerts |
 
-- **Logo**: To add your official logo later, drop your image (e.g., `logo.png` or `logo.svg`) into `public/` and update `logo: "/logo.png"` in `lib/siteConfig.ts`. If `null`, an SVG monogram logo is rendered automatically.
-- **Phone, Email, Service Area**: Update the `contact` object in `lib/siteConfig.ts`.
+## Database migrations
 
----
+Migrations live in `migrations/NNN_name.mjs` and are recorded in the `schema_migrations` table. Every migration is idempotent.
 
-## 📬 Free WhatsApp & Email Notifications Setup
+```bash
+npm run db:migrate:status      # what is applied / pending (local)
+npm run db:migrate             # local
+npm run db:migrate:prod        # production — BEFORE deploying new code ("expand" steps only add things)
+npm run db:migrate:prod:post   # production — AFTER the new code is live ("contract" steps remove old columns)
+```
 
-Create a `.env.local` file (and add these to your Vercel Project Settings > Environment Variables):
+## Deploying a release
 
-### A. Gmail Notifications (Free)
-1. Go to your [Google Account](https://myaccount.google.com/) and enable **2-Step Verification**.
-2. Go to **Security** → **App passwords** (or search "App passwords").
-3. Create a new App Password named `KandhanGroups`. Copy the 16-character password generated.
-4. Add to your `.env.local`:
-   ```env
-   GMAIL_USER=your_email@gmail.com
-   GMAIL_APP_PASSWORD=xxxx xxxx xxxx xxxx
-   ENQUIRY_TO_EMAIL=your_email@gmail.com
-   ```
+1. `npm run db:migrate:prod`
+2. Deploy (push to `main` / Vercel)
+3. `npm run db:migrate:prod:post`
 
-### B. WhatsApp Notifications via CallMeBot (Free)
-1. Add the CallMeBot phone number to your phone contacts: `+34 644 44 20 84` (or check [callmebot.com](https://www.callmebot.com/blog/free-api-whatsapp-messages/)).
-2. Send this exact message from your WhatsApp to that number:
-   `I allow callmebot to send me messages`
-3. You will receive an instant reply containing your personal API key (e.g. `123456`).
-4. Add to your `.env.local`:
-   ```env
-   WHATSAPP_PHONE=919876543210 # Your WhatsApp number with country code, NO '+' or spaces
-   CALLMEBOT_APIKEY=123456     # The API key received
-   ```
-
----
-
-## 🌐 Deploy to Vercel for Free
-
-1. Push this repository to GitHub or GitLab:
-   ```bash
-   git add .
-   git commit -m "feat: Kandhan Groups landing page"
-   git branch -M main
-   git remote add origin <your-repo-url>
-   git push -u origin main
-   ```
-2. Go to [Vercel](https://vercel.com) and click **"Add New" → "Project"**.
-3. Import your repository. Vercel automatically detects Next.js.
-4. Expand **Environment Variables** and enter the 4 variables from `.env.local`:
-   - `GMAIL_USER`
-   - `GMAIL_APP_PASSWORD`
-   - `ENQUIRY_TO_EMAIL`
-   - `WHATSAPP_PHONE`
-   - `CALLMEBOT_APIKEY`
-5. Click **Deploy**. Your website will be live worldwide in seconds on a free `*.vercel.app` domain with free SSL!
-
+## Backups
+**Admin → Laptop DB Backup**: a restorable `.sql` dump of the live database (open with DB Browser for SQLite → *Import → Database from SQL file*) and a JSON export of every table. Uploaded files stay in Vercel Blob (listed in the `attachments` table).

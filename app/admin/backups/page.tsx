@@ -5,13 +5,9 @@ import {
   Database,
   Download,
   HardDrive,
-  ShieldCheck,
   FileCode,
   CheckCircle2,
-  ExternalLink,
   Laptop,
-  FolderArchive,
-  RefreshCw,
 } from "lucide-react";
 
 export default function BackupsPage() {
@@ -45,15 +41,15 @@ export default function BackupsPage() {
 
       {/* Main Download Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {/* Card 1: Physical .db File Download */}
+        {/* Card 1: Restorable SQL dump of the live database */}
         <div className="p-6 rounded-2xl bg-white border border-amber-200/90 shadow-sm flex flex-col justify-between">
           <div>
             <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mb-4 font-bold shadow-xs">
               <Laptop className="w-6 h-6" />
             </div>
-            <h2 className="text-lg font-extrabold text-slate-900">Standalone Database File (.db)</h2>
+            <h2 className="text-lg font-extrabold text-slate-900">Full Database Backup (.sql)</h2>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              Download the physical SQLite database file (<code className="text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 font-mono text-[11px]">kandhan_groups_backup.db</code>) directly to your laptop&apos;s Downloads folder.
+              Download a complete, restorable copy of the live database (<code className="text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 font-mono text-[11px]">kandhan_groups_backup_DATE.sql</code>) to your laptop.
             </p>
 
             <div className="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">
@@ -81,8 +77,7 @@ export default function BackupsPage() {
               disabled={downloadingDb}
               className="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md shadow-amber-500/20 transition cursor-pointer disabled:opacity-50"
             >
-              <Download className="w-4 h-4" />
-              {downloadingDb ? "Downloading..." : "1-Click Download .db File to Laptop"}
+              {downloadingDb ? "Preparing backup..." : "1-Click Download Database Backup"}
             </button>
           </div>
         </div>
@@ -115,7 +110,6 @@ export default function BackupsPage() {
               disabled={downloadingJson}
               className="w-full py-3 px-4 bg-[#0B192C] hover:bg-slate-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 shadow-md shadow-slate-900/10"
             >
-              <Download className="w-4 h-4" />
               {downloadingJson ? "Exporting..." : "Download Full JSON Snapshot"}
             </button>
           </div>
@@ -130,7 +124,7 @@ export default function BackupsPage() {
         </h3>
         <ol className="list-decimal list-inside space-y-2 text-xs text-slate-600 leading-relaxed">
           <li>
-            Click the <strong className="text-amber-700">&quot;1-Click Download .db File&quot;</strong> button above. The database will download into your laptop&apos;s <code className="bg-amber-50 px-1.5 py-0.5 rounded text-amber-800 border border-amber-200 font-mono text-[11px]">Downloads</code> folder.
+            Click <strong className="text-amber-700">&quot;1-Click Download Database Backup&quot;</strong> above. A <code className="bg-amber-50 px-1.5 py-0.5 rounded text-amber-800 border border-amber-200 font-mono text-[11px]">.sql</code> file downloads to your Downloads folder.
           </li>
           <li>
             Download and install the free, open-source{" "}
@@ -144,7 +138,7 @@ export default function BackupsPage() {
             (Windows installer available for free).
           </li>
           <li>
-            Open DB Browser for SQLite on your laptop &rarr; click <strong className="text-slate-900">&quot;Open Database&quot;</strong> &rarr; select the downloaded <code className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-800 border border-slate-200 font-mono text-[11px]">.db</code> file.
+            In DB Browser for SQLite: <strong className="text-slate-900">File &rarr; Import &rarr; Database from SQL file</strong> &rarr; pick the downloaded <code className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-800 border border-slate-200 font-mono text-[11px]">.sql</code> file and save it as a new database.
           </li>
           <li>
             You can view, search, query, and export every quotation, client, and invoice offline anytime, even without internet!

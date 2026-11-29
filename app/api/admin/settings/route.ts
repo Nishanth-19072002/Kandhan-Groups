@@ -1,3 +1,4 @@
+import { isValidGstin } from "@/lib/tax";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { companySettings } from "@/lib/db/schema";
@@ -34,12 +35,21 @@ export async function POST(req: Request) {
       email,
       gstin,
       pan,
-      bankName,
-      accountNumber,
-      ifscCode,
-      branch,
       defaultTerms,
+      docPrefix,
+      defaultGstRate,
+      defaultSacCode,
     } = body;
+
+    const cleanGstin = gstin ? String(gstin).trim().toUpperCase() : null;
+    if (cleanGstin && !isValidGstin(cleanGstin)) {
+      return NextResponse.json({ error: "GSTIN must be 15 characters, starting with the 2-digit state code (e.g. 29 for Karnataka)." }, { status: 400 });
+    }
+    const extras = {
+      docPrefix: String(docPrefix || "KG").replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "KG",
+      defaultGstRate: Number.isFinite(Number(defaultGstRate)) && Number(defaultGstRate) >= 0 ? Number(defaultGstRate) : 18,
+      defaultSacCode: String(defaultSacCode || "9954").trim().slice(0, 8),
+    };
 
     const [existing] = await db.select().from(companySettings).where(eq(companySettings.id, "primary"));
 
@@ -51,13 +61,10 @@ export async function POST(req: Request) {
           address: address || null,
           phone: phone || null,
           email: email || null,
-          gstin: gstin ? gstin.trim().toUpperCase() : null,
+          gstin: cleanGstin,
           pan: pan ? pan.trim().toUpperCase() : null,
-          bankName: bankName || null,
-          accountNumber: accountNumber || null,
-          ifscCode: ifscCode || null,
-          branch: branch || null,
           defaultTerms: defaultTerms || null,
+          ...extras,
         })
         .where(eq(companySettings.id, "primary"));
     } else {
@@ -67,13 +74,10 @@ export async function POST(req: Request) {
         address,
         phone,
         email,
-        gstin,
+        gstin: cleanGstin,
         pan,
-        bankName,
-        accountNumber,
-        ifscCode,
-        branch,
         defaultTerms,
+        ...extras,
       });
     }
 

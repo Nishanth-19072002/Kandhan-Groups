@@ -1,5 +1,6 @@
 "use client";
 
+import RowMenu from "@/components/admin/RowMenu";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -8,21 +9,13 @@ import {
   Phone,
   Mail,
   MapPin,
-  Plus,
   Search,
-  Eye,
   Edit3,
-  Trash2,
-  X,
-  FileSpreadsheet,
-  FileCheck2,
-  Receipt,
   RefreshCw,
-  ExternalLink,
-  ShieldCheck,
 } from "lucide-react";
 
 interface ClientItem {
+  clientCode?: string | null;
   id: string;
   name: string;
   phone: string;
@@ -223,6 +216,7 @@ export default function ClientsPage() {
     const q = search.toLowerCase();
     return (
       c.name.toLowerCase().includes(q) ||
+      (c.clientCode || "").toLowerCase().includes(q) ||
       c.phone.includes(q) ||
       (c.companyName && c.companyName.toLowerCase().includes(q)) ||
       (c.gstin && c.gstin.toLowerCase().includes(q)) ||
@@ -251,14 +245,12 @@ export default function ClientsPage() {
             className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900 shadow-xs transition cursor-pointer"
             title="Refresh List"
           >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          Refresh</button>
           <button
             suppressHydrationWarning
             onClick={() => setCreateModalOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
             Add New Client
           </button>
         </div>
@@ -273,7 +265,7 @@ export default function ClientsPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by client name, company, phone, GSTIN..."
+            placeholder="Search by client ID, name, company, phone, GSTIN..."
             className="w-full pl-10 pr-4 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
           />
         </div>
@@ -309,7 +301,7 @@ export default function ClientsPage() {
                   <th className="py-3.5 px-3 text-center">Quotations</th>
                   <th className="py-3.5 px-3 text-center">Projects</th>
                   <th className="py-3.5 px-3 text-right">Pipeline Value</th>
-                  <th className="py-3.5 px-4 text-right w-36">Actions</th>
+                  <th className="py-3.5 px-4 text-right w-16"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -323,6 +315,7 @@ export default function ClientsPage() {
                         </div>
                         <div>
                           <div className="font-extrabold text-slate-900 text-sm">{c.name}</div>
+                          <div className="text-[11px] font-mono font-bold text-slate-500">{c.clientCode || "—"}</div>
                           {c.companyName && (
                             <div className="text-[11px] text-amber-700 font-semibold flex items-center gap-1 mt-0.5">
                               <Building className="w-3 h-3 text-amber-600 shrink-0" />
@@ -386,51 +379,25 @@ export default function ClientsPage() {
 
                     {/* Actions */}
                     <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {/* New Enquiry for this Client */}
-                        <Link
-                          href={`/admin/enquiries?clientId=${c.id}`}
-                          className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer"
-                          title="Add New Project Enquiry for this Client"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </Link>
-
-                        {/* 360 Profile */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openClientProfile(c.id)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                          title="View Complete 360° Client History"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-amber-600" />
-                        </button>
-
-                        {/* Edit */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => openEditModal(c)}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                          title="Edit Client Information"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                        </button>
-
-                        {/* Delete */}
-                        <button
-                          suppressHydrationWarning
-                          onClick={() => {
-                            setClientToDelete(c);
-                            setDeleteError("");
-                            setDeleteModalOpen(true);
-                          }}
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition cursor-pointer"
-                          title="Delete Client Record"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <RowMenu
+                        items={[
+                          { label: "Add enquiry for this client", href: `/admin/enquiries?clientId=${c.id}` },
+                          { label: "View details", onClick: () => openClientProfile(c.id) },
+                          { label: "Edit client", onClick: () => openEditModal(c) },
+                          {
+                            label: "Delete client",
+                            danger: true,
+                            separator: true,
+                            onClick: () => {
+                              setClientToDelete(c);
+                              setDeleteError("");
+                              setDeleteModalOpen(true);
+                            },
+                          },
+                        ]}
+                      />
                     </td>
+
                   </tr>
                 ))}
               </tbody>
@@ -460,6 +427,7 @@ export default function ClientsPage() {
                     </div>
                     <div>
                       <h2 className="text-lg font-extrabold text-slate-900">{selectedClientProfile.client.name}</h2>
+                      {selectedClientProfile.client.clientCode && <div className="text-xs font-mono font-bold text-slate-500">Client ID: {selectedClientProfile.client.clientCode}</div>}
                       <div className="text-xs text-amber-700 font-bold flex items-center gap-1.5 mt-0.5">
                         <Building className="w-3.5 h-3.5" />
                         {selectedClientProfile.client.companyName || "Direct Individual Client"}
@@ -471,8 +439,7 @@ export default function ClientsPage() {
                     onClick={() => setViewModalOpen(false)}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800"
                   >
-                    <X className="w-5 h-5" />
-                  </button>
+                  Close</button>
                 </div>
 
                 {/* Contact Card Banner */}
@@ -555,7 +522,7 @@ export default function ClientsPage() {
                         href={`/admin/enquiries?clientId=${selectedClientProfile.client.id}`}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-xs transition"
                       >
-                        <Plus className="w-3.5 h-3.5" /> + New Enquiry
+                         + New Enquiry
                       </Link>
                     </div>
 
@@ -593,7 +560,7 @@ export default function ClientsPage() {
                         href={`/admin/quotations?clientId=${selectedClientProfile.client.id}`}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-xs transition"
                       >
-                        <Plus className="w-3.5 h-3.5" /> + New Quotation
+                         + New Quotation
                       </Link>
                     </div>
 
@@ -612,7 +579,7 @@ export default function ClientsPage() {
                               href="/admin/quotations"
                               className="text-[11px] text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-1 mt-0.5 justify-end"
                             >
-                              Open in Engine <ExternalLink className="w-3 h-3" />
+                              Open in Engine 
                             </Link>
                           </div>
                         </div>
@@ -686,8 +653,7 @@ export default function ClientsPage() {
                 onClick={() => setCreateModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-800"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleCreateClient} className="space-y-4">
@@ -820,8 +786,7 @@ export default function ClientsPage() {
                 onClick={() => setEditModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-800"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4">

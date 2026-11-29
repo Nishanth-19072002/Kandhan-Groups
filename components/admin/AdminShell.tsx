@@ -1,11 +1,11 @@
 "use client";
 
 import { ReactNode, useState } from "react";
+import { canAccessPath } from "@/lib/permissions";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  HardHat,
   LayoutDashboard,
   Users,
   Contact,
@@ -18,9 +18,7 @@ import {
   Database,
   ShieldCheck,
   Settings,
-  LogOut,
   Menu,
-  X,
   ExternalLink,
 } from "lucide-react";
 
@@ -122,7 +120,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
       label: "Sales Invoices & Billing",
       href: "/admin/invoices",
       icon: Receipt,
-      visible: user.role === "SUPER_ADMIN" || user.role === "ACCOUNTANT",
+      visible: canAccessPath(user.role, "/admin/invoices"),
     },
     {
       label: "Site Purchasing & Bills",
@@ -134,7 +132,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
       label: "Monthly GST Engine",
       href: "/admin/gst",
       icon: Calculator,
-      visible: user.role === "SUPER_ADMIN" || user.role === "ACCOUNTANT",
+      visible: canAccessPath(user.role, "/admin/gst"),
     },
     {
       label: "Laptop DB Backup",
@@ -179,7 +177,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
           className="p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
           aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
         >
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          {mobileMenuOpen ? "Close" : "Menu"}
         </button>
       </div>
 
@@ -220,8 +218,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
             onClick={() => setMobileMenuOpen(false)}
             className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white"
           >
-            <X className="w-5 h-5" />
-          </button>
+          Close</button>
         </div>
 
         {/* User Card */}
@@ -283,7 +280,6 @@ export default function AdminShell({ user, children }: AdminShellProps) {
             disabled={loggingOut}
             className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/15 hover:text-rose-300 transition cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
             <span>{loggingOut ? "Signing out..." : "Sign Out"}</span>
           </button>
         </div>
@@ -314,8 +310,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
               className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-rose-600 transition text-xs flex items-center gap-1.5 cursor-pointer"
               title="Sign Out"
             >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
+            Sign out</button>
           </div>
         </header>
 

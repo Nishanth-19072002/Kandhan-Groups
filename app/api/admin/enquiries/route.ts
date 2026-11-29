@@ -1,20 +1,17 @@
-import { NextResponse } from "next/server";
+import { z } from "zod";
+import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { enquiries, clients, followups } from "@/lib/db/schema";
-import { getAuthenticatedUser } from "@/lib/auth";
-import { eq, desc, sql } from "drizzle-orm";
-import crypto from "crypto";
+import { enquiries, clients, followups, quotations } from "@/lib/db/schema";
+import { badRequest, handler, notFound, parseBody } from "@/lib/server/api";
+import { findOrCreateClient } from "@/lib/server/services/clients";
+import { createEnquiry } from "@/lib/server/services/enquiries";
 
-export async function GET() {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  try {
-    const list = await db
+export const GET = handler({}, async () => {
+  const [list, fuStats, quoteCounts] = await Promise.all([
+    db
       .select({
         id: enquiries.id,
+        enquiryNumber: enquiries.enquiryNumber,
         workType: enquiries.workType,
         siteLocation: enquiries.siteLocation,
         description: enquiries.description,
@@ -22,143 +19,101 @@ export async function GET() {
         status: enquiries.status,
         createdAt: enquiries.createdAt,
         clientId: clients.id,
+        clientCode: clients.clientCode,
         clientName: clients.name,
         clientPhone: clients.phone,
         clientEmail: clients.email,
         companyName: clients.companyName,
         gstin: clients.gstin,
         billingAddress: clients.billingAddress,
+        // Latest quotation (number + revision) and the work order, for quick back-tracking
+        quoteId: sql<string | null>`(SELECT q.id FROM quotations q WHERE q.enquiry_id = ${enquiries.id} ORDER BY q.created_at DESC LIMIT 1)`,
+        quoteNumber: sql<string | null>`(SELECT q.quote_number FROM quotations q WHERE q.enquiry_id = ${enquiries.id} ORDER BY q.created_at DESC LIMIT 1)`,
+        quoteRevision: sql<number | null>`(SELECT q.current_revision FROM quotations q WHERE q.enquiry_id = ${enquiries.id} ORDER BY q.created_at DESC LIMIT 1)`,
+        orderNumber: sql<string | null>`(SELECT o.order_number FROM order_confirmations o JOIN quotations q ON q.id = o.quotation_id WHERE q.enquiry_id = ${enquiries.id} LIMIT 1)`,
+        lastFollowupNote: sql<string | null>`(SELECT f.notes FROM followups f WHERE f.enquiry_id = ${enquiries.id} ORDER BY f.followup_date DESC, f.created_at DESC, f.rowid DESC LIMIT 1)`,
+        lastFollowupDate: sql<string | null>`(SELECT f.followup_date FROM followups f WHERE f.enquiry_id = ${enquiries.id} ORDER BY f.followup_date DESC, f.created_at DESC, f.rowid DESC LIMIT 1)`,
       })
       .from(enquiries)
       .innerJoin(clients, eq(enquiries.clientId, clients.id))
-      .orderBy(desc(enquiries.createdAt));
-
-    const followupCounts = await db
+      .orderBy(desc(enquiries.createdAt)),
+    db
       .select({
         enquiryId: followups.enquiryId,
         count: sql<number>`count(*)`,
+        nextReminder: sql<string | null>`min(case when ${followups.nextReminderDate} >= date('now') then ${followups.nextReminderDate} end)`,
       })
       .from(followups)
-      .groupBy(followups.enquiryId);
-
-    const countsMap = new Map(followupCounts.map((f) => [f.enquiryId, f.count]));
-    const enquiriesWithCounts = list.map((e) => ({
+      .groupBy(followups.enquiryId),
+    db.select({ enquiryId: quotations.enquiryId, count: sql<number>`count(*)` }).from(quotations).groupBy(quotations.enquiryId),
+  ]);
+  const fu = new Map(fuStats.map((f) => [f.enquiryId, f]));
+  const qc = new Map(quoteCounts.map((q) => [q.enquiryId, Number(q.count)]));
+  return {
+    enquiries: list.map((e) => ({
       ...e,
-      followupCount: countsMap.get(e.id) || 0,
-    }));
+      followupCount: Number(fu.get(e.id)?.count || 0),
+      nextReminderDate: fu.get(e.id)?.nextReminder || null,
+      quotationCount: qc.get(e.id) || 0,
+    })),
+  };
+});
 
-    return NextResponse.json({ enquiries: enquiriesWithCounts });
-  } catch (error) {
-    console.error("Fetch enquiries error:", error);
-    return NextResponse.json({ error: "Failed to fetch enquiries" }, { status: 500 });
-  }
-}
+const createSchema = z.object({
+  clientId: z.string().optional().nullable(),
+  name: z.string().trim().max(120).optional(),
+  phone: z.string().trim().max(20).optional(),
+  email: z.string().trim().max(120).optional().nullable(),
+  companyName: z.string().trim().max(160).optional().nullable(),
+  gstin: z.string().trim().max(15).optional().nullable(),
+  billingAddress: z.string().max(1000).optional().nullable(),
+  workType: z.string().trim().max(120).optional().nullable(),
+  siteLocation: z.string().trim().max(500).optional().nullable(),
+  description: z.string().max(5000).optional().nullable(),
+  estimatedBudget: z.coerce.number().min(0).optional().nullable(),
+  followupChannel: z.string().optional().nullable(),
+  followupNotes: z.string().max(5000).optional().nullable(),
+  nextReminderDate: z.string().optional().nullable(),
+});
 
-export async function POST(req: Request) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  try {
-    const body = await req.json();
-    const {
-      clientId: incomingClientId,
-      name,
-      phone,
-      email,
-      companyName,
-      gstin,
-      billingAddress,
-      workType,
-      siteLocation,
-      description,
-      estimatedBudget,
-      followupChannel,
-      followupNotes,
-      nextReminderDate,
-    } = body;
-
-    // 1. Find existing client or create new client profile
-    let client;
-    if (incomingClientId) {
-      [client] = await db.select().from(clients).where(eq(clients.id, incomingClientId));
-    }
-
-    if (!client) {
-      if (!name || !phone || !workType || !siteLocation) {
-        return NextResponse.json(
-          { error: "Client name, phone, work type, and site location are required" },
-          { status: 400 }
-        );
-      }
-
-      const cleanPhone = phone.trim();
-      const [existingByPhone] = await db.select().from(clients).where(eq(clients.phone, cleanPhone));
-
-      if (existingByPhone) {
-        client = existingByPhone;
-      } else {
-        const newClientId = "cli_" + crypto.randomUUID().slice(0, 8);
-        await db.insert(clients).values({
-          id: newClientId,
-          name: name.trim(),
-          phone: cleanPhone,
-          email: email ? email.trim().toLowerCase() : null,
-          companyName: companyName ? companyName.trim() : null,
-          gstin: gstin ? gstin.trim().toUpperCase() : null,
-          billingAddress: billingAddress || null,
-          siteAddress: siteLocation,
-        });
-
-        const [createdClient] = await db.select().from(clients).where(eq(clients.id, newClientId));
-        client = createdClient;
-      }
+/** New enquiry for an existing client, or for a new/returning client matched by phone. */
+export const POST = handler({}, async ({ req, user }) => {
+  const b = await parseBody(req, createSchema);
+  return db.transaction(async (tx) => {
+    let clientId = b.clientId || null;
+    if (clientId) {
+      const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, clientId));
+      if (!c) throw notFound("Client");
     } else {
-      if (!workType || !siteLocation) {
-        return NextResponse.json(
-          { error: "Work type and site location are required for enquiry" },
-          { status: 400 }
-        );
-      }
+      if (!b.name || !b.phone) throw badRequest("Client name and phone are required");
+      const client = await findOrCreateClient(
+        tx,
+        {
+          name: b.name,
+          phone: b.phone,
+          email: b.email || null,
+          companyName: b.companyName || null,
+          gstin: b.gstin || null,
+          billingAddress: b.billingAddress || null,
+          siteAddress: b.siteLocation || null,
+        },
+        user.id
+      );
+      clientId = client.id;
     }
 
-    // 2. Create Enquiry
-    const enquiryId = "enq_" + crypto.randomUUID().slice(0, 8);
-    await db.insert(enquiries).values({
-      id: enquiryId,
-      clientId: client.id,
+    // A first follow-up is only logged when there is something to follow up on
+    const notes = b.followupNotes?.trim() || (b.nextReminderDate ? "Enquiry received — follow up." : "");
+
+    const enq = await createEnquiry(tx, {
+      clientId,
       assignedToUserId: user.id,
-      workType,
-      siteLocation,
-      description: description || null,
-      estimatedBudget: estimatedBudget ? Number(estimatedBudget) : null,
-      status: "NEW",
+      workType: b.workType,
+      siteLocation: b.siteLocation,
+      description: b.description || null,
+      estimatedBudget: b.estimatedBudget ?? null,
+      initialNote: notes ? { userId: user.id, notes, nextReminderDate: b.nextReminderDate } : null,
     });
-
-    // 3. Create initial log / follow-up entry
-    const followupId = "fu_" + crypto.randomUUID().slice(0, 8);
-    const initialNotes =
-      followupNotes && followupNotes.trim()
-        ? followupNotes.trim()
-        : description && description.trim()
-        ? `Initial enquiry logged: ${description.trim()}`
-        : `Lead created by ${user.name} (${user.role}). Initial request: ${workType} at ${siteLocation}.`;
-
-    await db.insert(followups).values({
-      id: followupId,
-      enquiryId,
-      userId: user.id,
-      channel: followupChannel || "PHONE_CALL",
-      notes: initialNotes,
-      followupDate: new Date().toISOString().split("T")[0],
-      nextReminderDate: nextReminderDate || null,
-    });
-
-    return NextResponse.json({ success: true, enquiryId, clientId: client.id });
-  } catch (error) {
-    console.error("Create enquiry error:", error);
-    return NextResponse.json({ error: "Failed to create enquiry" }, { status: 500 });
-  }
-}
-
+    return { success: true, enquiryId: enq.id, enquiryNumber: enq.enquiryNumber, clientId };
+  });
+});

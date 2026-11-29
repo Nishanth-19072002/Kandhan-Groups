@@ -1,24 +1,17 @@
 "use client";
 
+import RowMenu from "@/components/admin/RowMenu";
+import AttachmentsPanel from "@/components/admin/AttachmentsPanel";
+import { uploadAttachment } from "@/lib/client/uploadAttachment";
 import { useEffect, useState } from "react";
+import { computeTax } from "@/lib/tax";
 import {
   ShoppingCart,
-  Plus,
   Search,
   Camera,
   Upload,
-  CheckCircle2,
-  Clock,
   Building,
-  Calendar,
-  X,
-  FileCheck2,
-  Image as ImageIcon,
-  ExternalLink,
-  ShieldCheck,
   Edit3,
-  Trash2,
-  Eye,
   RefreshCw,
   AlertTriangle,
 } from "lucide-react";
@@ -78,6 +71,7 @@ export default function PurchasesPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [filesForBill, setFilesForBill] = useState<PurchaseBillItem | null>(null);
 
   // Edit Bill Modal State
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -168,24 +162,6 @@ export default function PurchasesPage() {
     setCreating(true);
 
     try {
-      let uploadedFileUrl: string | null = null;
-      let uploadedFileName: string | null = null;
-
-      if (selectedFile) {
-        setUploadingFile(true);
-        const form = new FormData();
-        form.append("file", selectedFile);
-        const uploadRes = await fetch("/api/admin/purchases/upload", {
-          method: "POST",
-          body: form,
-        });
-        const uploadData = await uploadRes.json();
-        if (uploadRes.ok) {
-          uploadedFileUrl = uploadData.fileUrl;
-          uploadedFileName = uploadData.fileName;
-        }
-      }
-
       const res = await fetch("/api/admin/purchases", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -199,12 +175,25 @@ export default function PurchasesPage() {
           gstRate,
           isInterState,
           itcEligibility,
-          fileUrl: uploadedFileUrl,
-          fileName: uploadedFileName,
         }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || "Failed to save bill");
+        return;
+      }
 
-      if (res.ok) {
+      // Attach the bill photo/PDF to the saved bill
+      if (selectedFile && data.billId) {
+        setUploadingFile(true);
+        try {
+          await uploadAttachment(selectedFile, { entityType: "PURCHASE_BILL", entityId: data.billId, kind: "BILL" });
+        } catch (upErr) {
+          alert(`Bill saved, but the photo did not upload: ${upErr instanceof Error ? upErr.message : "error"}. You can attach it from the bill row.`);
+        }
+      }
+
+      {
         setCreateModalOpen(false);
         setVendorInvoiceNumber("");
         setTaxableValue("");
@@ -343,8 +332,9 @@ export default function PurchasesPage() {
   }
 
   const numTaxable = Number(taxableValue) || 0;
-  const numGst = Math.round(numTaxable * (gstRate / 100));
-  const numTotal = Math.round(numTaxable + numGst);
+  const previewTax = computeTax(numTaxable, gstRate, false);
+  const numGst = previewTax.totalTax;
+  const numTotal = previewTax.grandTotal;
 
   const editNumTaxable = Number(editTaxableValue) || 0;
   const editNumGst = Math.round(editNumTaxable * (editGstRate / 100));
@@ -387,14 +377,12 @@ export default function PurchasesPage() {
             className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900 shadow-xs transition cursor-pointer"
             title="Refresh List"
           >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          Refresh</button>
           <button
             suppressHydrationWarning
             onClick={() => setCreateModalOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-slate-950 font-bold text-xs shadow-lg shadow-purple-500/20 transition cursor-pointer"
           >
-            <Camera className="w-4 h-4" />
             Snap & Upload Bill
           </button>
         </div>
@@ -543,51 +531,22 @@ export default function PurchasesPage() {
                           }`}
                           title="Click to toggle accountant verification"
                         >
-                          <ShieldCheck className="w-3 h-3" />
                           {isVerified ? "Verified" : "Pending"}
                         </button>
                       </td>
 
-                      {/* Actions: View Photo, Edit, Delete */}
+                      {/* Actions */}
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Photo View */}
-                          {hasAttachment ? (
-                            <button
-                              suppressHydrationWarning
-                              onClick={() => setViewImageModal(bill.attachments[0].fileUrl)}
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-purple-400 transition cursor-pointer"
-                              title="View Attached Bill Receipt"
-                            >
-                              <ImageIcon className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <span className="p-1.5 text-slate-600" title="No photo uploaded">
-                              <ImageIcon className="w-3.5 h-3.5 opacity-30" />
-                            </span>
-                          )}
-
-                          {/* Edit Bill */}
-                          <button
-                            suppressHydrationWarning
-                            onClick={() => openEditModal(bill)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition cursor-pointer"
-                            title="Edit Purchase Bill"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-blue-400" />
-                          </button>
-
-                          {/* Delete Bill */}
-                          <button
-                            suppressHydrationWarning
-                            onClick={() => openDeleteModal(bill)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition cursor-pointer"
-                            title="Delete Purchase Bill"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <RowMenu
+                          items={[
+                            { label: "View bill photo", onClick: () => setViewImageModal(bill.attachments[0].fileUrl), hidden: !hasAttachment },
+                            { label: hasAttachment ? "Bill files" : "Upload bill photo / PDF", onClick: () => setFilesForBill(bill) },
+                            { label: "Edit bill", onClick: () => openEditModal(bill), separator: true },
+                            { label: "Delete bill", onClick: () => openDeleteModal(bill), danger: true },
+                          ]}
+                        />
                       </td>
+
                     </tr>
                   );
                 })}
@@ -613,8 +572,7 @@ export default function PurchasesPage() {
                 onClick={() => setEditModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
@@ -821,8 +779,7 @@ export default function PurchasesPage() {
                 onClick={() => setCreateModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleCreatePurchase} className="space-y-4">
@@ -845,8 +802,7 @@ export default function PurchasesPage() {
                       }}
                       className="absolute -top-2 -right-2 p-1 rounded-full bg-rose-600 text-white hover:bg-rose-500"
                     >
-                      <X className="w-4 h-4" />
-                    </button>
+                    Close</button>
                   </div>
                 ) : (
                   <div>
@@ -1065,8 +1021,7 @@ export default function PurchasesPage() {
                 onClick={() => setVendorModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleCreateVendor} className="space-y-4">
@@ -1168,8 +1123,7 @@ export default function PurchasesPage() {
               onClick={() => setViewImageModal(null)}
               className="absolute top-4 right-4 p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-white z-10"
             >
-              <X className="w-5 h-5" />
-            </button>
+            Close</button>
             <div className="overflow-auto max-h-[80vh] flex items-center justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -1185,9 +1139,20 @@ export default function PurchasesPage() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-purple-300 font-semibold"
               >
-                <ExternalLink className="w-3.5 h-3.5" /> Open Full Resolution in New Tab
+                 Open Full Resolution in New Tab
               </a>
             </div>
+          </div>
+        </div>
+      )}
+      {filesForBill && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs" onClick={() => setFilesForBill(null)}>
+          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-extrabold text-slate-900">Bill files</h3>
+            <p className="text-xs text-slate-500 mb-3">
+              {filesForBill.vendorName} · Bill <span className="font-mono">{filesForBill.vendorInvoiceNumber}</span>
+            </p>
+            <AttachmentsPanel entityType="PURCHASE_BILL" entityId={filesForBill.id} kinds={["BILL", "PAYMENT_PROOF", "SITE_PHOTO", "OTHER"]} onChange={() => fetchPurchases()} />
           </div>
         </div>
       )}

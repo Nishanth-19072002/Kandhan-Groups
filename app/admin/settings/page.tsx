@@ -1,5 +1,6 @@
 "use client";
 
+import RowMenu from "@/components/admin/RowMenu";
 import { useEffect, useState } from "react";
 import {
   Settings,
@@ -8,18 +9,8 @@ import {
   CheckCircle2,
   Landmark,
   FileText,
-  AlertCircle,
-  Plus,
-  Edit3,
-  Trash2,
   Check,
   Star,
-  X,
-  Layers,
-  HardHat,
-  Search,
-  Briefcase,
-  RefreshCw,
 } from "lucide-react";
 
 interface BankAccount {
@@ -34,19 +25,8 @@ interface BankAccount {
   isDefault: boolean;
 }
 
-interface MasterItem {
-  id: string;
-  category: string;
-  itemName: string;
-  description: string;
-  unit: string;
-  standardRate: number;
-  hsnSacCode: string | null;
-  isCustom: boolean;
-}
-
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<"PROFILE" | "BANKS" | "MASTER_ITEMS">("PROFILE");
+  const [activeTab, setActiveTab] = useState<"PROFILE" | "BANKS">("PROFILE");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -60,6 +40,9 @@ export default function SettingsPage() {
     gstin: "",
     pan: "",
     defaultTerms: "",
+    docPrefix: "KG",
+    defaultGstRate: 18,
+    defaultSacCode: "9954",
   });
 
   // Banks State
@@ -78,25 +61,9 @@ export default function SettingsPage() {
     isDefault: false,
   });
 
-  // Master Items State
-  const [masterItemsList, setMasterItemsList] = useState<MasterItem[]>([]);
-  const [loadingItems, setLoadingItems] = useState(false);
-  const [itemSearch, setItemSearch] = useState("");
-  const [itemCategoryFilter, setItemCategoryFilter] = useState("ALL");
-  const [itemModalOpen, setItemModalOpen] = useState(false);
-  const [itemForm, setItemForm] = useState({
-    category: "Civil & Earthworks",
-    itemName: "",
-    description: "",
-    unit: "sq.ft",
-    standardRate: 0,
-    hsnSacCode: "9954",
-  });
-
   useEffect(() => {
     fetchSettings();
     fetchBanks();
-    fetchMasterItems();
   }, []);
 
   async function fetchSettings() {
@@ -113,6 +80,9 @@ export default function SettingsPage() {
           gstin: data.settings.gstin || "",
           pan: data.settings.pan || "",
           defaultTerms: data.settings.defaultTerms || "",
+          docPrefix: data.settings.docPrefix || "KG",
+          defaultGstRate: data.settings.defaultGstRate ?? 18,
+          defaultSacCode: data.settings.defaultSacCode || "9954",
         });
       }
     } catch (err) {
@@ -137,21 +107,6 @@ export default function SettingsPage() {
     }
   }
 
-  async function fetchMasterItems() {
-    setLoadingItems(true);
-    try {
-      const res = await fetch("/api/admin/master-items");
-      const data = await res.json();
-      if (res.ok && data.items) {
-        setMasterItemsList(data.items);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingItems(false);
-    }
-  }
-
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -167,6 +122,9 @@ export default function SettingsPage() {
       if (res.ok) {
         setSavedSuccess(true);
         setTimeout(() => setSavedSuccess(false), 3000);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || "Failed to save company settings");
       }
     } catch (err) {
       console.error(err);
@@ -223,45 +181,29 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleSaveMasterItem(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleDeleteBank(id: string, name: string) {
+    if (!confirm(`Are you sure you want to delete bank account "${name}"?`)) {
+      return;
+    }
     try {
-      const res = await fetch("/api/admin/master-items", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(itemForm),
+      const res = await fetch(`/api/admin/banks?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
       });
-
       if (res.ok) {
-        setItemModalOpen(false);
-        setItemForm({
-          category: "Civil & Earthworks",
-          itemName: "",
-          description: "",
-          unit: "sq.ft",
-          standardRate: 0,
-          hsnSacCode: "9954",
-        });
-        fetchMasterItems();
+        if (editingBankId === id) {
+          setBankModalOpen(false);
+          setEditingBankId(null);
+        }
+        fetchBanks();
       } else {
-        alert("Failed to save master item");
+        const data = await res.json();
+        alert(data.error || "Failed to delete bank account");
       }
     } catch (err) {
       console.error(err);
+      alert("Error deleting bank account");
     }
   }
-
-  // Filter master items
-  const filteredMasterItems = masterItemsList.filter((it) => {
-    const matchesSearch =
-      it.itemName.toLowerCase().includes(itemSearch.toLowerCase()) ||
-      it.description.toLowerCase().includes(itemSearch.toLowerCase()) ||
-      it.category.toLowerCase().includes(itemSearch.toLowerCase());
-    const matchesCat = itemCategoryFilter === "ALL" || it.category === itemCategoryFilter;
-    return matchesSearch && matchesCat;
-  });
-
-  const categories = Array.from(new Set(masterItemsList.map((i) => i.category)));
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -272,7 +214,7 @@ export default function SettingsPage() {
           Master Configuration & Company Suite
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Manage Kandhan Groups official branding, GSTIN, multiple bank accounts, and the master BOQ & labor rate library.
+          Manage Kandhan Groups official branding, GSTIN, and multiple bank accounts.
         </p>
       </div>
 
@@ -287,7 +229,6 @@ export default function SettingsPage() {
               : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           }`}
         >
-          <Building className="w-4 h-4 text-amber-400" />
           Company Profile & Letterhead
         </button>
 
@@ -300,21 +241,7 @@ export default function SettingsPage() {
               : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           }`}
         >
-          <Landmark className="w-4 h-4 text-amber-400" />
           Bank Accounts Registry ({banks.length})
-        </button>
-
-        <button
-          suppressHydrationWarning
-          onClick={() => setActiveTab("MASTER_ITEMS")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
-            activeTab === "MASTER_ITEMS"
-              ? "bg-[#0B192C] text-white shadow-xs"
-              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-          }`}
-        >
-          <Layers className="w-4 h-4 text-amber-400" />
-          Master BOQ & Labor Catalog ({masterItemsList.length})
         </button>
       </div>
 
@@ -356,7 +283,7 @@ export default function SettingsPage() {
                   type="text"
                   value={formData.gstin}
                   onChange={(e) => setFormData({ ...formData, gstin: e.target.value })}
-                  placeholder="33AAAAA0000A1Z5"
+                  placeholder="29ABCDE1234F1Z5 (29 = Karnataka)"
                   className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 uppercase font-mono focus:outline-none"
                 />
               </div>
@@ -371,6 +298,30 @@ export default function SettingsPage() {
                   placeholder="AAAAA0000A"
                   className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 uppercase font-mono focus:outline-none"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Document Number Prefix</label>
+                <input suppressHydrationWarning type="text" maxLength={4} value={formData.docPrefix}
+                  onChange={(e) => setFormData({ ...formData, docPrefix: e.target.value.toUpperCase() })}
+                  placeholder="KG" className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 uppercase font-mono focus:outline-none" />
+                <p className="text-[10px] text-slate-500 mt-1">New numbers look like {formData.docPrefix || "KG"}/INV/26-27/001</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Default GST %</label>
+                  <select suppressHydrationWarning value={formData.defaultGstRate}
+                    onChange={(e) => setFormData({ ...formData, defaultGstRate: Number(e.target.value) })} className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none">
+                    {[0, 5, 12, 18, 28].map((r) => (<option key={r} value={r}>{r}%</option>))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Default SAC Code</label>
+                  <input suppressHydrationWarning type="text" value={formData.defaultSacCode}
+                    onChange={(e) => setFormData({ ...formData, defaultSacCode: e.target.value })}
+                    placeholder="9954" className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 font-mono focus:outline-none" />
+                </div>
               </div>
 
               <div>
@@ -437,7 +388,6 @@ export default function SettingsPage() {
               disabled={saving}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 cursor-pointer disabled:opacity-50 transition"
             >
-              <Save className="w-4 h-4" />
               {saving ? "Saving Changes..." : "Save Company Profile"}
             </button>
           </div>
@@ -477,7 +427,6 @@ export default function SettingsPage() {
               }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-xs cursor-pointer transition"
             >
-              <Plus className="w-4 h-4" />
               Add Bank Account
             </button>
           </div>
@@ -505,39 +454,30 @@ export default function SettingsPage() {
                     <div className="text-xs font-semibold text-slate-700 mt-1">{b.bankName}</div>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    {!b.isDefault && (
-                      <button
-                        suppressHydrationWarning
-                        onClick={() => handleSetDefaultBank(b.id)}
-                        className="px-2 py-1 rounded text-[10px] font-bold bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 transition cursor-pointer"
-                        title="Make Default Bank"
-                      >
-                        Set Default
-                      </button>
-                    )}
-                    <button
-                      suppressHydrationWarning
-                      onClick={() => {
-                        setEditingBankId(b.id);
-                        setBankForm({
-                          accountNickname: b.accountNickname,
-                          bankName: b.bankName,
-                          accountHolderName: b.accountHolderName,
-                          accountNumber: b.accountNumber,
-                          ifscCode: b.ifscCode,
-                          branch: b.branch || "",
-                          upiId: b.upiId || "",
-                          isDefault: b.isDefault,
-                        });
-                        setBankModalOpen(true);
-                      }}
-                      className="p-1 rounded text-slate-400 hover:text-blue-600 transition"
-                      title="Edit Bank"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  <RowMenu
+                    items={[
+                      { label: "Make default", onClick: () => handleSetDefaultBank(b.id), hidden: b.isDefault },
+                      {
+                        label: "Edit bank account",
+                        onClick: () => {
+                          setEditingBankId(b.id);
+                          setBankForm({
+                            accountNickname: b.accountNickname,
+                            bankName: b.bankName,
+                            accountHolderName: b.accountHolderName,
+                            accountNumber: b.accountNumber,
+                            ifscCode: b.ifscCode,
+                            branch: b.branch || "",
+                            upiId: b.upiId || "",
+                            isDefault: b.isDefault,
+                          });
+                          setBankModalOpen(true);
+                        },
+                      },
+                      { label: "Delete bank account", onClick: () => handleDeleteBank(b.id, b.accountNickname || b.bankName), danger: true, separator: true },
+                    ]}
+                  />
+
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-slate-200/80 grid grid-cols-2 gap-2 text-xs">
@@ -565,91 +505,6 @@ export default function SettingsPage() {
       )}
 
       {/* ======================================================== */}
-      {/* TAB 3: MASTER BOQ & LABOR RATES CATALOG */}
-      {/* ======================================================== */}
-      {activeTab === "MASTER_ITEMS" && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                suppressHydrationWarning
-                type="text"
-                value={itemSearch}
-                onChange={(e) => setItemSearch(e.target.value)}
-                placeholder="Search civil items, mason, painter, steel rates..."
-                className="w-full pl-10 pr-4 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <select
-                suppressHydrationWarning
-                value={itemCategoryFilter}
-                onChange={(e) => setItemCategoryFilter(e.target.value)}
-                className="px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:outline-none"
-              >
-                <option value="ALL">All Categories ({masterItemsList.length})</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                suppressHydrationWarning
-                onClick={() => setItemModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-xs cursor-pointer transition shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                Add Item / Rate
-              </button>
-            </div>
-          </div>
-
-          {/* Master Table */}
-          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-100 text-slate-600 uppercase tracking-wider font-bold text-[10px] border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4">Item Name & Category</th>
-                  <th className="py-3 px-4">Detailed Specification</th>
-                  <th className="py-3 px-3 w-20 text-center">Unit</th>
-                  <th className="py-3 px-3 w-24 text-center">SAC Code</th>
-                  <th className="py-3 px-4 w-32 text-right">Standard Rate (₹)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredMasterItems.map((it) => (
-                  <tr key={it.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3.5 px-4">
-                      <div className="font-extrabold text-slate-900">{it.itemName}</div>
-                      <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                        {it.category}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600 text-xs max-w-md">
-                      {it.description}
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-mono font-semibold text-slate-800">
-                      {it.unit}
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-mono text-slate-500">
-                      {it.hsnSacCode || "9954"}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-black text-amber-600 text-sm">
-                      ₹{it.standardRate.toLocaleString("en-IN")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================== */}
       {/* MODAL: ADD / EDIT BANK ACCOUNT */}
       {/* ======================================================== */}
       {bankModalOpen && (
@@ -663,10 +518,9 @@ export default function SettingsPage() {
               <button
                 suppressHydrationWarning
                 onClick={() => setBankModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 cursor-pointer"
               >
-                <X className="w-5 h-5" />
-              </button>
+              Close</button>
             </div>
 
             <form onSubmit={handleSaveBank} className="space-y-4">
@@ -778,159 +632,40 @@ export default function SettingsPage() {
                 </label>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
-                <button
-                  suppressHydrationWarning
-                  type="button"
-                  onClick={() => setBankModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-slate-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  suppressHydrationWarning
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 cursor-pointer transition"
-                >
-                  Save Bank Account
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================== */}
-      {/* MODAL: ADD MASTER BOQ / LABOR ITEM */}
-      {/* ======================================================== */}
-      {itemModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 text-slate-900">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-200">
-              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <Layers className="w-5 h-5 text-amber-500" />
-                Add Master BOQ Item / Labor Rate
-              </h2>
-              <button
-                suppressHydrationWarning
-                onClick={() => setItemModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveMasterItem} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Category *</label>
-                  <select
+              <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+                {editingBankId ? (
+                  <button
                     suppressHydrationWarning
-                    value={itemForm.category}
-                    onChange={(e) => setItemForm({ ...itemForm, category: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                    type="button"
+                    onClick={() => {
+                      const current = banks.find((x) => x.id === editingBankId);
+                      handleDeleteBank(editingBankId, current?.accountNickname || current?.bankName || "this bank account");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition cursor-pointer border border-rose-200"
                   >
-                    <option value="Civil & Earthworks">Civil & Earthworks</option>
-                    <option value="RCC & Structural">RCC & Structural</option>
-                    <option value="Masonry & Plastering">Masonry & Plastering</option>
-                    <option value="Flooring & Tremix">Flooring & Tremix</option>
-                    <option value="Fabrication & PEB Shed">Fabrication & PEB Shed</option>
-                    <option value="Labor & Manpower">Labor & Manpower</option>
-                    <option value="Electrical & Plumbing">Electrical & Plumbing</option>
-                    <option value="Demolition & Site Clearance">Demolition & Site Clearance</option>
-                  </select>
-                </div>
+                     Delete Account
+                  </button>
+                ) : (
+                  <div />
+                )}
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Item Title / Role *</label>
-                  <input
+                <div className="flex items-center gap-2">
+                  <button
                     suppressHydrationWarning
-                    type="text"
-                    required
-                    value={itemForm.itemName}
-                    onChange={(e) => setItemForm({ ...itemForm, itemName: e.target.value })}
-                    placeholder="e.g. Mason (Grade-1) or M25 Concrete"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Detailed Technical Specification *</label>
-                <textarea
-                  suppressHydrationWarning
-                  rows={3}
-                  required
-                  value={itemForm.description}
-                  onChange={(e) => setItemForm({ ...itemForm, description: e.target.value })}
-                  placeholder="Detailed standard scope, materials used, mix ratio, grade..."
-                  className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Unit *</label>
-                  <select
-                    suppressHydrationWarning
-                    value={itemForm.unit}
-                    onChange={(e) => setItemForm({ ...itemForm, unit: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                    type="button"
+                    onClick={() => setBankModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
                   >
-                    <option value="sq.ft">sq.ft</option>
-                    <option value="cu.ft">cu.ft</option>
-                    <option value="cu.m">cu.m</option>
-                    <option value="tons">tons</option>
-                    <option value="kg">kg</option>
-                    <option value="bags">bags</option>
-                    <option value="days">days (Labor)</option>
-                    <option value="nos">nos</option>
-                    <option value="r.ft">r.ft</option>
-                    <option value="lump_sum">lump_sum</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Standard Rate (₹)</label>
-                  <input
+                    Cancel
+                  </button>
+                  <button
                     suppressHydrationWarning
-                    type="number"
-                    value={itemForm.standardRate}
-                    onChange={(e) => setItemForm({ ...itemForm, standardRate: Number(e.target.value) || 0 })}
-                    placeholder="0"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs text-right focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                  />
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 cursor-pointer transition"
+                  >
+                    {editingBankId ? "Update Bank Account" : "Save Bank Account"}
+                  </button>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">SAC Code</label>
-                  <input
-                    suppressHydrationWarning
-                    type="text"
-                    value={itemForm.hsnSacCode}
-                    onChange={(e) => setItemForm({ ...itemForm, hsnSacCode: e.target.value })}
-                    placeholder="9954"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs text-center font-mono focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
-                <button
-                  suppressHydrationWarning
-                  type="button"
-                  onClick={() => setItemModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-slate-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  suppressHydrationWarning
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 cursor-pointer transition"
-                >
-                  Save to Master Catalog
-                </button>
               </div>
             </form>
           </div>
