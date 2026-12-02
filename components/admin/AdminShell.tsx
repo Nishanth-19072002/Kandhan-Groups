@@ -13,7 +13,7 @@ import {
   FileSpreadsheet,
   FileCheck2,
   Receipt,
-  ShoppingCart,
+  Wallet,
   Calculator,
   Database,
   ShieldCheck,
@@ -111,7 +111,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
       visible: true,
     },
     {
-      label: "Work Orders (Confirmed)",
+      label: "Sales Orders",
       href: "/admin/orders",
       icon: FileCheck2,
       visible: true,
@@ -123,10 +123,10 @@ export default function AdminShell({ user, children }: AdminShellProps) {
       visible: canAccessPath(user.role, "/admin/invoices"),
     },
     {
-      label: "Site Purchasing & Bills",
-      href: "/admin/purchases",
-      icon: ShoppingCart,
-      visible: true,
+      label: "Payments",
+      href: "/admin/payments",
+      icon: Wallet,
+      visible: canAccessPath(user.role, "/admin/payments"),
     },
     {
       label: "Monthly GST Engine",

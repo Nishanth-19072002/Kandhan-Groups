@@ -90,7 +90,7 @@ export default function BackupsPage() {
             </div>
             <h2 className="text-lg font-extrabold text-slate-900">Full Portable JSON Archive (.json)</h2>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              Export every single table (Clients, Enquiries, Quotations, Work Orders, Invoices, Payments, Vendors, Purchases, and GST Reconciliations) as a standardized JSON document.
+              Export every single table (Clients, Enquiries, Quotations, Sales Orders, Invoices, Payments and GST Reconciliations) as a standardized JSON document.
             </p>
 
             <div className="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">

@@ -2,9 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
   salesInvoices,
-  purchaseBills,
   clients,
-  vendors,
   gstMonthlyReconciliations,
 } from "@/lib/db/schema";
 import { getAuthenticatedUser } from "@/lib/auth";
@@ -46,9 +44,9 @@ export async function GET(req: Request) {
         sgstAmount: salesInvoices.sgstAmount,
         igstAmount: salesInvoices.igstAmount,
         totalInvoiceAmount: salesInvoices.totalInvoiceAmount,
-        clientName: clients.name,
-        companyName: clients.companyName,
-        clientGstin: clients.gstin,
+        clientName: sql<string>`coalesce(${salesInvoices.buyerName}, ${clients.name})`,
+        companyName: sql<string | null>`coalesce(${salesInvoices.buyerCompany}, ${clients.companyName})`,
+        clientGstin: sql<string | null>`coalesce(${salesInvoices.buyerGstin}, ${clients.gstin})`,
       })
       .from(salesInvoices)
       .innerJoin(clients, eq(salesInvoices.clientId, clients.id))
@@ -62,26 +60,6 @@ export async function GET(req: Request) {
       )
     );
 
-    // 2. Fetch Purchase Bills for this month
-    const purchases = await db
-      .select({
-        id: purchaseBills.id,
-        vendorInvoiceNumber: purchaseBills.vendorInvoiceNumber,
-        billDate: purchaseBills.billDate,
-        category: purchaseBills.category,
-        taxableValue: purchaseBills.taxableValue,
-        cgstAmount: purchaseBills.cgstAmount,
-        sgstAmount: purchaseBills.sgstAmount,
-        igstAmount: purchaseBills.igstAmount,
-        totalBillAmount: purchaseBills.totalBillAmount,
-        itcEligibility: purchaseBills.itcEligibility,
-        verifiedByAccountant: purchaseBills.verifiedByAccountant,
-        vendorName: vendors.name,
-        vendorGstin: vendors.gstin,
-      })
-      .from(purchaseBills)
-      .innerJoin(vendors, eq(purchaseBills.vendorId, vendors.id))
-      .where(and(gte(purchaseBills.billDate, startDate), lte(purchaseBills.billDate, endDate)));
 
     // Compute Sales Totals (Outward Supplies - GSTR-1)
     let totalOutwardTaxable = 0;
@@ -100,26 +78,13 @@ export async function GET(req: Request) {
       else b2cSalesCount++;
     }
 
-    // Compute Purchase Totals (Eligible ITC - GSTR-3B Table 4)
-    let totalInwardTaxable = 0;
-    let inputEligibleCgst = 0;
-    let inputEligibleSgst = 0;
-    let inputEligibleIgst = 0;
-    let ineligibleCount = 0;
-
-    for (const p of purchases) {
-      totalInwardTaxable += p.taxableValue;
-      if (p.itcEligibility === "ELIGIBLE") {
-        inputEligibleCgst += p.cgstAmount;
-        inputEligibleSgst += p.sgstAmount;
-        inputEligibleIgst += p.igstAmount;
-      } else {
-        ineligibleCount++;
-      }
-    }
+    // Purchases / input tax credit: not tracked yet (purchasing will be rebuilt) — ITC is 0
+    const totalInwardTaxable = 0;
+    const inputEligibleCgst = 0;
+    const inputEligibleSgst = 0;
+    const inputEligibleIgst = 0;
 
     totalOutwardTaxable = money(totalOutwardTaxable); outputCgst = money(outputCgst); outputSgst = money(outputSgst); outputIgst = money(outputIgst);
-    totalInwardTaxable = money(totalInwardTaxable); inputEligibleCgst = money(inputEligibleCgst); inputEligibleSgst = money(inputEligibleSgst); inputEligibleIgst = money(inputEligibleIgst);
 
     // 3. Fetch existing saved reconciliation record & adjustments if any
     const [savedRecon] = await db
@@ -154,7 +119,7 @@ export async function GET(req: Request) {
     const itcCarriedForward = setOff.totalCarryForward;
     void totalAdj;
 
-    const isNilReturn = sales.length === 0 && purchases.length === 0;
+    const isNilReturn = sales.length === 0;
 
     return NextResponse.json({
       month,
@@ -183,10 +148,8 @@ export async function GET(req: Request) {
         itcCarriedForward,
         b2bSalesCount,
         b2cSalesCount,
-        ineligibleCount,
       },
       sales,
-      purchases,
     });
   } catch (error) {
     console.error("Fetch GST reconciliation error:", error);
@@ -212,6 +175,24 @@ export async function POST(req: Request) {
       status = "DRAFT",
     } = body;
 
+    // Snapshot of the month's figures, so a filed month keeps exactly what was filed
+    const snapRes = await GET(new Request(`http://local/api/admin/gst?month=${month}&year=${year}`));
+    const snap = (await snapRes.json()).summary || {};
+    const figures = {
+      totalOutwardTaxable: snap.totalOutwardTaxable || 0,
+      outputCgst: snap.outputCgst || 0,
+      outputSgst: snap.outputSgst || 0,
+      outputIgst: snap.outputIgst || 0,
+      totalInwardTaxable: snap.totalInwardTaxable || 0,
+      inputEligibleCgst: snap.inputEligibleCgst || 0,
+      inputEligibleSgst: snap.inputEligibleSgst || 0,
+      inputEligibleIgst: snap.inputEligibleIgst || 0,
+      netPayableCgst: snap.netPayableCgst || 0,
+      netPayableSgst: snap.netPayableSgst || 0,
+      netPayableIgst: snap.netPayableIgst || 0,
+      filedOn: status === "FILED" ? new Date().toISOString().slice(0, 10) : null,
+    };
+
     const [existing] = await db
       .select()
       .from(gstMonthlyReconciliations)
@@ -231,6 +212,7 @@ export async function POST(req: Request) {
           manualAdjustmentIgst: Number(adjIgst),
           adjustmentReason,
           status,
+          ...figures,
         })
         .where(eq(gstMonthlyReconciliations.id, existing.id));
     } else {
@@ -244,6 +226,7 @@ export async function POST(req: Request) {
         manualAdjustmentIgst: Number(adjIgst),
         adjustmentReason,
         status,
+        ...figures,
       });
     }
 

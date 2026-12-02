@@ -3,7 +3,7 @@ import { badRequest, handler } from "@/lib/server/api";
 import { getProjectFile, resolveEnquiryOf } from "@/lib/server/services/projectFile";
 
 const q = z.object({
-  type: z.enum(["ENQUIRY", "QUOTATION", "ORDER", "INVOICE", "PURCHASE_BILL"]),
+  type: z.enum(["ENQUIRY", "QUOTATION", "ORDER", "INVOICE"]),
   id: z.string().min(1),
 });
 

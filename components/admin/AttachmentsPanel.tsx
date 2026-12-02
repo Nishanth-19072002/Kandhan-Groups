@@ -8,6 +8,7 @@ import {
   Loader2,
   Paperclip,
 } from "lucide-react";
+import FileViewer from "@/components/admin/FileViewer";
 import {
   KIND_LABELS,
   formatBytes,
@@ -32,10 +33,11 @@ interface Props {
 export default function AttachmentsPanel({ entityType, entityId, kinds = ["OTHER"], initial, compact, onChange }: Props) {
   const [items, setItems] = useState<AttachmentItem[]>(initial || []);
   const [loading, setLoading] = useState(!initial);
-  const [kind, setKind] = useState<AttachmentKind>(kinds[0]);
+  const kind: AttachmentKind = kinds[0]; // one Upload button — the type follows where you upload it
   const [busy, setBusy] = useState<{ name: string; pct: number }[]>([]);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [viewing, setViewing] = useState<AttachmentItem | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
 
@@ -111,27 +113,13 @@ export default function AttachmentsPanel({ entityType, entityId, kinds = ["OTHER
           dragOver ? "border-amber-500 bg-amber-50" : "border-slate-300 bg-slate-50"
         }`}
       >
-        {kinds.length > 1 && (
-          <select
-            value={kind}
-            onChange={(e) => setKind(e.target.value as AttachmentKind)}
-            className="px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none focus:border-amber-500"
-            aria-label="File type"
-          >
-            {kinds.map((k) => (
-              <option key={k} value={k}>
-                {KIND_LABELS[k]}
-              </option>
-            ))}
-          </select>
-        )}
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
           disabled={busy.length > 0}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50"
         >
-           Upload {kinds.length === 1 ? KIND_LABELS[kind] : "file"}
+          Upload
         </button>
         <button
           type="button"
@@ -172,26 +160,29 @@ export default function AttachmentsPanel({ entityType, entityId, kinds = ["OTHER
                 {isImage(a) ? <ImageIcon className="w-4 h-4 text-cyan-600" /> : <FileText className="w-4 h-4 text-amber-700" />}
               </span>
               <div className="min-w-0 flex-1">
-                <a href={a.fileUrl} target="_blank" rel="noopener" className="block text-xs font-semibold text-slate-900 truncate hover:text-amber-700">
+                <button type="button" onClick={() => setViewing(a)} className="block max-w-full text-left text-xs font-semibold text-slate-900 truncate hover:text-amber-700">
                   {a.fileName}
-                </a>
+                </button>
                 <div className="text-[10px] text-slate-500 flex flex-wrap gap-x-2">
-                  <span className="font-bold uppercase tracking-wide text-amber-800">{KIND_LABELS[a.kind] || a.kind}</span>
                   {a.sizeBytes ? <span>{formatBytes(a.sizeBytes)}</span> : null}
                   {a.uploadedByName && <span>by {a.uploadedByName}</span>}
                   {a.createdAt && <span>{new Date(a.createdAt.replace(" ", "T") + (a.createdAt.includes("Z") ? "" : "Z")).toLocaleDateString("en-IN")}</span>}
                 </div>
               </div>
-              <a href={a.fileUrl} target="_blank" rel="noopener" title="Open" className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
-              Open</a>
-              <a href={`${a.fileUrl}?download=1`} title="Download" className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
-              Download</a>
-              <button type="button" onClick={() => remove(a)} title="Remove" className="p-1.5 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600">
-              Delete</button>
+              <button type="button" onClick={() => setViewing(a)} className="px-2 py-1 rounded-lg hover:bg-slate-100 text-xs font-semibold text-slate-700">
+                View
+              </button>
+              <a href={`${a.fileUrl}?download=1`} className="px-2 py-1 rounded-lg hover:bg-slate-100 text-xs font-semibold text-slate-700">
+                Download
+              </a>
+              <button type="button" onClick={() => remove(a)} className="px-2 py-1 rounded-lg hover:bg-rose-50 text-xs font-semibold text-rose-600">
+                Delete
+              </button>
             </li>
           ))}
         </ul>
       )}
+      <FileViewer file={viewing} onClose={() => setViewing(null)} />
     </div>
   );
 }

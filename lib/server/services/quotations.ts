@@ -23,7 +23,6 @@ const num = z.coerce.number().finite();
 const optText = z.string().trim().max(20000).optional().nullable();
 
 export const lineSchema = z.object({
-  category: z.string().trim().max(120).optional().nullable(),
   description: z.string().trim().min(1, "Item description is required").max(4000),
   unit: z.string().trim().max(30).optional().nullable(),
   quantity: num.min(0, "Quantity cannot be negative"),
@@ -51,13 +50,10 @@ export const quoteInputSchema = z.object({
 export type QuoteInput = z.infer<typeof quoteInputSchema>;
 
 export const confirmSchema = z.object({
+  /** Which version the client accepted (default: the latest). Any version can be confirmed. */
+  revisionNumber: z.coerce.number().int().min(0).optional().nullable(),
+  confirmedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date of confirmation is required"),
   clientPoReference: z.string().trim().max(200).optional().nullable(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Agreed project start date is required"),
-  expectedCompletionDate: z.string().optional().nullable(),
-  advanceAgreed: num.min(0).optional().nullable(),
-  assignedEngineerId: z.string().optional().nullable(),
-  contractTerms: optText,
-  bankAccountId: z.string().optional().nullable(),
 });
 export type ConfirmInput = z.infer<typeof confirmSchema>;
 
@@ -72,7 +68,7 @@ async function loadQuote(tx: Tx | typeof db, id: string) {
 
 function assertEditable(q: { status: string }) {
   if (q.status === "CONFIRMED") {
-    throw new ApiError(409, "This quotation is confirmed and locked. Changes must go through the Work Order.");
+    throw new ApiError(409, "This quotation is confirmed and locked. Changes must go through the Sales Order.");
   }
 }
 
@@ -323,7 +319,7 @@ export async function updateQuotation(user: AuthUser, id: string, input: QuoteIn
     await insertItems(tx, revisionId, calc);
 
     if (wantsConfirm) {
-      await confirmInTx(tx, user, { ...quote, enquiryId }, { startDate: todayIST() });
+      await confirmInTx(tx, user, { ...quote, enquiryId }, { confirmedOn: todayIST() });
     }
     if (enquiryId !== quote.enquiryId) {
       await syncEnquiryStatus(tx, quote.enquiryId); // the old enquiry may go back to Open
@@ -373,7 +369,7 @@ async function confirmInTx(
   tx: Tx,
   user: AuthUser,
   quote: typeof quotations.$inferSelect,
-  input: Partial<ConfirmInput> & { startDate: string }
+  input: Partial<ConfirmInput> & { confirmedOn: string }
 ) {
   const [existing] = await tx.select().from(orderConfirmations).where(eq(orderConfirmations.quotationId, quote.id));
   if (existing) {
@@ -382,46 +378,46 @@ async function confirmInTx(
       alreadyConfirmed: true,
       orderNumber: existing.orderNumber,
       orderId: existing.id,
-      contractValue: existing.agreedContractValue,
     };
   }
 
+  // The client may accept an earlier version (e.g. R3 after R5 was sent) — that version is what gets confirmed
+  const revNo = input.revisionNumber ?? quote.currentRevision;
   const [rev] = await tx
     .select()
     .from(quotationRevisions)
-    .where(and(eq(quotationRevisions.quotationId, quote.id), eq(quotationRevisions.revisionNumber, quote.currentRevision)));
-  if (!rev) throw notFound("Active revision");
+    .where(and(eq(quotationRevisions.quotationId, quote.id), eq(quotationRevisions.revisionNumber, revNo)));
+  if (!rev) throw notFound("That version of the quotation");
 
   const company = await getCompany(tx);
-  const orderNumber = await nextDocumentNumber(tx, "WO", { prefix: company.docPrefix });
-  const orderId = newId("wo");
+  const orderNumber = await nextDocumentNumber(tx, "SO", { date: input.confirmedOn, prefix: company.docPrefix });
+  const orderId = newId("so");
 
   await tx.insert(orderConfirmations).values({
     id: orderId,
     orderNumber,
     quotationId: quote.id,
     confirmedRevisionId: rev.id,
+    confirmedOn: input.confirmedOn,
     clientPoReference: input.clientPoReference || null,
-    contractTerms: input.contractTerms || rev.termsAndConditions || null,
-    bankAccountId: input.bankAccountId || rev.bankAccountId || null,
-    agreedContractValue: rev.grandTotal,
-    advanceAgreed: Number(input.advanceAgreed) || 0,
-    startDate: input.startDate,
-    expectedCompletionDate: input.expectedCompletionDate || null,
-    assignedEngineerId: input.assignedEngineerId || null,
+    bankAccountId: rev.bankAccountId || null,
     status: "ACTIVE",
   });
-  await tx.update(quotations).set({ status: "CONFIRMED", updatedAt: nowIso() }).where(eq(quotations.id, quote.id));
+  // The confirmed version becomes the quotation's current version
+  await tx
+    .update(quotations)
+    .set({ status: "CONFIRMED", currentRevision: revNo, updatedAt: nowIso() })
+    .where(eq(quotations.id, quote.id));
   await syncEnquiryStatus(tx, quote.enquiryId);
   await audit(
     tx,
     user,
-    "CONFIRM_QUOTE_ISSUE_WORK_ORDER",
+    "CONFIRM_QUOTE_CREATE_SALES_ORDER",
     "order_confirmations",
     orderId,
-    `Quote ${quoteLabel(quote.quoteNumber, quote.currentRevision)} confirmed. Work Order ${orderNumber} for ₹${rev.grandTotal.toLocaleString("en-IN")}.`
+    `Quote ${quoteLabel(quote.quoteNumber, revNo)} confirmed on ${input.confirmedOn}. Sales Order ${orderNumber} for ₹${rev.grandTotal.toLocaleString("en-IN")}${input.clientPoReference ? ` (client PO ${input.clientPoReference})` : ""}.`
   );
-  return { success: true, orderNumber, orderId, contractValue: rev.grandTotal };
+  return { success: true, orderNumber, orderId, contractValue: rev.grandTotal, revisionNumber: revNo };
 }
 
 export async function confirmQuotation(user: AuthUser, id: string, input: ConfirmInput) {
@@ -435,7 +431,7 @@ export async function setQuotationStatus(user: AuthUser, id: string, status: str
   if (!(QUOTE_STATUSES as readonly string[]).includes(status)) throw badRequest("Invalid status");
   return db.transaction(async (tx) => {
     const quote = await loadQuote(tx, id);
-    if (status === "CONFIRMED") return confirmInTx(tx, user, quote, { startDate: todayIST() });
+    if (status === "CONFIRMED") return confirmInTx(tx, user, quote, { confirmedOn: todayIST() });
     assertEditable(quote);
     await tx
       .update(quotations)
@@ -453,7 +449,7 @@ export async function deleteQuotation(user: AuthUser, id: string) {
     const [order] = await tx.select().from(orderConfirmations).where(eq(orderConfirmations.quotationId, id));
     if (order) {
       throw badRequest(
-        `Cannot delete quotation: Work Order ${order.orderNumber} is active against this quote. Delete the Work Order first.`
+        `Cannot delete quotation: Sales Order ${order.orderNumber} exists for this quote. Delete the Sales Order first.`
       );
     }
     const revs = await tx

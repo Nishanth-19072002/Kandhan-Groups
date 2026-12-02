@@ -20,14 +20,35 @@ import path from "path";
 import { pathToFileURL } from "url";
 
 const args = process.argv.slice(2);
-const isProd = args.includes("--prod");
+const isCi = args.includes("--ci");
+const isProd = args.includes("--prod") || isCi;
 const runPost = args.includes("--post-deploy");
 const statusOnly = args.includes("--status");
 const dbIdx = args.indexOf("--db");
 
+/*
+ * --ci = automatic run inside the Vercel build (package.json "build").
+ * Runs ONLY for production deploys, using the TURSO_* variables set in Vercel.
+ * Preview/branch deploys and local `npm run build` skip it, so unfinished code
+ * can never change the live database. Post-deploy (clean-up) steps are never run here.
+ */
+if (isCi) {
+  if (process.env.VERCEL_ENV !== "production") {
+    console.log(`▶ Migrations skipped (${process.env.VERCEL ? `Vercel ${process.env.VERCEL_ENV} deploy` : "not a Vercel production build"}).`);
+    process.exit(0);
+  }
+  if (!process.env.TURSO_DATABASE_URL) {
+    console.error("✖ TURSO_DATABASE_URL is not set in Vercel → Settings → Environment Variables (Production).");
+    process.exit(1);
+  }
+}
+
 let url = "file:kandhan_dev.db";
 let authToken;
-if (isProd) {
+if (isCi) {
+  url = process.env.TURSO_DATABASE_URL;
+  authToken = process.env.TURSO_AUTH_TOKEN;
+} else if (isProd) {
   dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
   // PROD_* keys let .env.local keep local dev on kandhan_dev.db while still migrating production
   url = process.env.PROD_TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL;

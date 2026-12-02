@@ -4,6 +4,7 @@ import RowMenu from "@/components/admin/RowMenu";
 import AttachmentsPanel from "@/components/admin/AttachmentsPanel";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { quoteLabel } from "@/lib/format";
 import {
   FileCheck2,
   Building,
@@ -20,11 +21,8 @@ interface OrderItem {
   clientPoReference: string | null;
   poFileUrl: string | null;
   attachmentCount: number;
-  contractTerms: string | null;
-  agreedContractValue: number;
-  advanceAgreed: number;
-  startDate: string;
-  expectedCompletionDate: string | null;
+  orderValue: number;
+  confirmedOn: string;
   status: string;
   createdAt: string;
   clientId: string;
@@ -33,7 +31,7 @@ interface OrderItem {
   companyName: string | null;
   quotationId: string;
   quoteNumber: string;
-  engineerName: string | null;
+  quoteRevision?: number | null;
   bankAccountId: string | null;
 }
 
@@ -47,13 +45,8 @@ export default function WorkOrdersPage() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editOrderNumber, setEditOrderNumber] = useState("");
-  const [editStartDate, setEditStartDate] = useState("");
-  const [editCompletionDate, setEditCompletionDate] = useState("");
-  const [editContractValue, setEditContractValue] = useState("");
-  const [editAdvanceAgreed, setEditAdvanceAgreed] = useState("");
   const [editClientPoRef, setEditClientPoRef] = useState("");
   const [editStatus, setEditStatus] = useState("ACTIVE");
-  const [editContractTerms, setEditContractTerms] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Delete Modal State
@@ -93,13 +86,8 @@ export default function WorkOrdersPage() {
   function openEditModal(ord: OrderItem) {
     setEditingId(ord.id);
     setEditOrderNumber(ord.orderNumber);
-    setEditStartDate(ord.startDate || "");
-    setEditCompletionDate(ord.expectedCompletionDate || "");
-    setEditContractValue(String(ord.agreedContractValue));
-    setEditAdvanceAgreed(String(ord.advanceAgreed));
     setEditClientPoRef(ord.clientPoReference || "");
     setEditStatus(ord.status || "ACTIVE");
-    setEditContractTerms(ord.contractTerms || "");
     setEditModalOpen(true);
   }
 
@@ -113,12 +101,7 @@ export default function WorkOrdersPage() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          startDate: editStartDate,
-          expectedCompletionDate: editCompletionDate || null,
-          agreedContractValue: Number(editContractValue),
-          advanceAgreed: Number(editAdvanceAgreed),
           clientPoReference: editClientPoRef || null,
-          contractTerms: editContractTerms || null,
           status: editStatus,
         }),
       });
@@ -128,11 +111,11 @@ export default function WorkOrdersPage() {
         setEditingId(null);
         fetchOrders();
       } else {
-        alert("Failed to update work order");
+        alert("Failed to update sales order");
       }
     } catch (err) {
       console.error(err);
-      alert("Error saving work order");
+      alert("Error saving sales order");
     } finally {
       setSavingEdit(false);
     }
@@ -160,11 +143,11 @@ export default function WorkOrdersPage() {
         setOrderToDelete(null);
         fetchOrders();
       } else {
-        setDeleteError(data.error || "Failed to delete work order");
+        setDeleteError(data.error || "Failed to delete sales order");
       }
     } catch (err) {
       console.error(err);
-      setDeleteError("Error deleting work order");
+      setDeleteError("Error deleting sales order");
     } finally {
       setDeleting(false);
     }
@@ -197,7 +180,7 @@ export default function WorkOrdersPage() {
 
   function shareContractWhatsApp(contractData: any) {
     const o = contractData.order;
-    const msg = `*KANDHAN GROUPS — WORK ORDER & CONTRACT*\n*Order No:* ${o.orderNumber}\n*Client:* ${o.clientName}\n*Agreed Value:* ₹${Number(o.agreedContractValue).toLocaleString("en-IN")}\n*Start Date:* ${o.startDate ? new Date(o.startDate).toLocaleDateString() : "Immediate"}\n\nCivil Construction • Industrial Infrastructure • PMC`;
+    const msg = `*KANDHAN GROUPS — SALES ORDER*\n*Order No:* ${o.orderNumber}\n*Client:* ${o.clientName}\n*Order Value:* ₹${Number(o.orderValue).toLocaleString("en-IN")} (incl. GST)${o.clientPoReference ? `\n*Your PO:* ${o.clientPoReference}` : ""}`;
     const cleanPhone = (o.clientPhone || "").replace(/\D/g, "");
     const url = cleanPhone
       ? `https://wa.me/91${cleanPhone.slice(-10)}?text=${encodeURIComponent(msg)}`
@@ -223,7 +206,7 @@ export default function WorkOrdersPage() {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2.5">
             <FileCheck2 className="w-6 h-6 text-emerald-500" />
-            Confirmed Work Orders & Project Contracts
+            Confirmed Sales Orders & Project Contracts
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Enterprise management of legally confirmed civil construction projects, contract agreements, signed PO uploads, and tax billing.
@@ -279,7 +262,7 @@ export default function WorkOrdersPage() {
         </div>
       </div>
 
-      {/* Work Orders Table */}
+      {/* Sales Orders Table */}
       {loading ? (
         <div className="text-center py-20 text-slate-500 text-xs flex items-center justify-center gap-2">
           <RefreshCw className="w-4 h-4 animate-spin text-emerald-500" />
@@ -288,9 +271,9 @@ export default function WorkOrdersPage() {
       ) : filteredOrders.length === 0 ? (
         <div className="text-center py-20 bg-white rounded-2xl border border-slate-200/90 p-8 shadow-xs">
           <FileCheck2 className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-          <div className="text-sm font-bold text-slate-800">No confirmed work orders found</div>
+          <div className="text-sm font-bold text-slate-800">No confirmed sales orders found</div>
           <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-            Once a client accepts a quotation, click &quot;Confirm Order&quot; on the Quotations page to issue a formal Work Order here.
+            Once a client accepts a quotation, click &quot;Confirm Order&quot; on the Quotations page to issue a formal Sales Order here.
           </p>
         </div>
       ) : (
@@ -299,13 +282,12 @@ export default function WorkOrdersPage() {
             <table className="w-full min-w-[900px] text-left text-xs">
               <thead className="bg-slate-100/75 text-slate-600 uppercase tracking-wider border-b border-slate-200 font-bold text-[10px]">
                 <tr>
-                  <th className="py-3.5 px-4 w-40">Work Order #</th>
+                  <th className="py-3.5 px-4 w-40">Sales Order #</th>
                   <th className="py-3.5 px-4">Client & Company</th>
                   <th className="py-3.5 px-3 w-32">Ref Quotation</th>
                   <th className="py-3.5 px-3 w-36 text-right">Contract Value</th>
-                  <th className="py-3.5 px-3 w-32 text-right">Advance Agreed</th>
-                  <th className="py-3.5 px-3 w-28">Start Date</th>
-                  <th className="py-3.5 px-3 w-28">Completion</th>
+                  <th className="py-3.5 px-3 w-32">Confirmed on</th>
+                  <th className="py-3.5 px-3 w-36">Client PO</th>
                   <th className="py-3.5 px-3 w-28 text-center">Status</th>
                   <th className="py-3.5 px-4 w-48 text-right">Actions</th>
                 </tr>
@@ -315,22 +297,20 @@ export default function WorkOrdersPage() {
                   <tr key={ord.id} className="hover:bg-slate-50 transition group">
                     {/* Order Number & Signed Copy Badge */}
                     <td className="py-3.5 px-4 font-extrabold text-slate-900 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5 font-mono text-emerald-700">
+                      <Link href={`/admin/orders/${ord.id}`} className="font-mono font-bold text-emerald-700 hover:text-emerald-900">
                         {ord.orderNumber}
-                      </div>
+                      </Link>
                       {ord.clientPoReference && (
                         <div className="text-[10px] text-slate-500 mt-0.5">PO: {ord.clientPoReference}</div>
                       )}
                       {ord.poFileUrl ? (
-                        <a
-                          href={ord.poFileUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => openUploadModal(ord)}
                           className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold hover:bg-emerald-100"
-                          title="Open uploaded signed copy"
                         >
-                          Client PO attached
-                        </a>
+                          Client PO attached — view
+                        </button>
                       ) : (
                         <button
                           suppressHydrationWarning
@@ -339,7 +319,7 @@ export default function WorkOrdersPage() {
                           className="inline-flex items-center gap-1 mt-1 text-[10px] text-amber-700 hover:text-amber-800 font-medium"
                           title="Attach signed PO / Agreement"
                         >
-                          No client PO yet — upload
+                          Upload client PO
                         </button>
                       )}
                       {ord.attachmentCount > 0 && <div className="text-[10px] text-slate-500 mt-1">{ord.attachmentCount} file{ord.attachmentCount === 1 ? "" : "s"}</div>}
@@ -360,32 +340,26 @@ export default function WorkOrdersPage() {
                     {/* Ref Quote */}
                     <td className="py-3.5 px-3">
                       <Link
-                        href={`/admin/quotations/${ord.quotationId}`}
+                        href={`/admin/quotations/${ord.quotationId}?revision=${ord.quoteRevision ?? 0}`}
                         className="font-mono text-amber-700 hover:text-amber-800 font-semibold underline decoration-slate-300"
+                        title="Open the confirmed quotation"
                       >
-                        {ord.quoteNumber}
+                        {quoteLabel(ord.quoteNumber, ord.quoteRevision)}
                       </Link>
                     </td>
 
                     {/* Contract Value */}
                     <td className="py-3.5 px-3 text-right font-extrabold text-amber-700 text-sm">
-                      ₹{ord.agreedContractValue.toLocaleString("en-IN")}
+                      ₹{Number(ord.orderValue).toLocaleString("en-IN")}
                     </td>
 
-                    {/* Advance Agreed */}
-                    <td className="py-3.5 px-3 text-right text-emerald-700 font-semibold">
-                      ₹{ord.advanceAgreed.toLocaleString("en-IN")}
-                    </td>
-
-                    {/* Start Date */}
+                    {/* Confirmed on */}
                     <td className="py-3.5 px-3 text-slate-700 whitespace-nowrap">
-                      {ord.startDate ? new Date(ord.startDate).toLocaleDateString() : "-"}
+                      {ord.confirmedOn ? new Date(ord.confirmedOn).toLocaleDateString("en-IN") : "-"}
                     </td>
 
-                    {/* Completion Date */}
-                    <td className="py-3.5 px-3 text-slate-500 whitespace-nowrap">
-                      {ord.expectedCompletionDate ? new Date(ord.expectedCompletionDate).toLocaleDateString() : "TBD"}
-                    </td>
+                    {/* Client PO */}
+                    <td className="py-3.5 px-3 text-slate-700 font-mono text-xs">{ord.clientPoReference || "—"}</td>
 
                     {/* Status */}
                     <td className="py-3.5 px-3 text-center">
@@ -406,13 +380,13 @@ export default function WorkOrdersPage() {
                     <td className="py-3.5 px-4 text-right">
                       <RowMenu
                         items={[
-                          { label: "View / print contract", onClick: () => openContractAgreement(ord.id) },
-                          { label: "Upload client PO / files", onClick: () => openUploadModal(ord) },
-                          { label: "Raise proforma (advance)", href: `/admin/invoices?orderId=${ord.id}&type=PROFORMA` },
-                          { label: "Raise tax invoice", href: `/admin/invoices?orderId=${ord.id}&type=TAX_INVOICE` },
+                          { label: "View sales order", href: `/admin/orders/${ord.id}` },
+                          { label: "Open confirmed quotation", href: `/admin/quotations/${ord.quotationId}?revision=${ord.quoteRevision ?? 0}` },
+                          { label: "Client PO & files", onClick: () => openUploadModal(ord) },
+                          { label: "Raise invoice", href: `/admin/invoices/new?orderId=${ord.id}` },
                           { label: "View full details", href: `/admin/file?type=ORDER&id=${ord.id}`, separator: true },
-                          { label: "Edit work order", onClick: () => openEditModal(ord) },
-                          { label: "Delete work order", onClick: () => openDeleteModal(ord), danger: true, separator: true },
+                          { label: "Edit sales order", onClick: () => openEditModal(ord) },
+                          { label: "Delete sales order", onClick: () => openDeleteModal(ord), danger: true, separator: true },
                         ]}
                       />
                     </td>
@@ -428,310 +402,12 @@ export default function WorkOrdersPage() {
       {/* ======================================================== */}
       {/* VIEW & PRINT FORMAL CONTRACT AGREEMENT MODAL */}
       {/* ======================================================== */}
-      {contractModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
-          <div className="w-full max-w-4xl bg-white text-slate-900 rounded-2xl shadow-2xl max-h-[95vh] flex flex-col overflow-hidden">
-            {/* Action Bar (Not printed) */}
-            <div className="p-3 bg-slate-900 text-white flex items-center justify-between print:hidden">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-bold text-amber-400">
-                  {activeContract?.order?.orderNumber || "Work Order Agreement"}
-                </span>
-                <span className="text-slate-400">• Official Construction Contract</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {activeContract?.order && (
-                  <button
-                    suppressHydrationWarning
-                    onClick={() => shareContractWhatsApp(activeContract)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                     Share WhatsApp
-                  </button>
-                )}
-                <button
-                  suppressHydrationWarning
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                   Print / Save Contract PDF
-                </button>
-                <button
-                  suppressHydrationWarning
-                  onClick={() => setContractModalOpen(false)}
-                  className="p-1.5 text-slate-400 hover:text-white"
-                >
-                Close</button>
-              </div>
-            </div>
-
-            {loadingContract || !activeContract ? (
-              <div className="text-center py-24 text-slate-500 text-xs flex items-center justify-center gap-2">
-                <RefreshCw className="w-4 h-4 animate-spin text-amber-500" />
-                Loading official contract letterhead...
-              </div>
-            ) : (
-              /* Printable Contract Letterhead */
-              <div className="p-8 md:p-12 overflow-y-auto flex-1 font-sans text-xs">
-                {/* Official Header */}
-                <div className="flex items-start justify-between border-b-2 border-amber-500 pb-5 mb-6">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src="/logo.png" alt="" className="w-14 h-14 object-contain" />
-                      <div>
-                        <h1 className="text-2xl font-black text-slate-950 tracking-tight">
-                          {activeContract.company?.companyName || "KANDHAN GROUPS"}
-                        </h1>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-2 max-w-sm">
-                      {activeContract.company?.address || "— not set —"}
-                    </p>
-                    <p className="text-[11px] text-slate-600">
-                      Phone: {activeContract.company?.phone || "— not set —"} | Email: {activeContract.company?.email || "— not set —"}
-                    </p>
-                  </div>
-
-                  <div className="text-right">
-                    <div className="inline-block px-3 py-1 rounded bg-amber-100 text-amber-900 font-extrabold text-xs uppercase tracking-wider mb-2">
-                      Legal Work Order & Contract
-                    </div>
-                    <div className="text-sm font-extrabold text-slate-900 font-mono">
-                      {activeContract.order.orderNumber}
-                    </div>
-                    <div className="text-[11px] font-semibold text-slate-700">
-                      Ref Quote: {activeContract.order.quoteNumber}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      Date: {new Date(activeContract.order.createdAt).toLocaleDateString()}
-                    </div>
-                    <div className="text-[11px] font-bold text-slate-800 mt-1">
-                      GSTIN: {activeContract.company?.gstin || "— not set —"}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Part 1: Contracting Parties */}
-                <div className="grid grid-cols-2 gap-6 p-4 rounded-xl bg-slate-50 border border-slate-200 mb-6">
-                  <div>
-                    <div className="text-[10px] uppercase font-bold text-amber-800 tracking-wider mb-1">
-                      Principal Employer / Client:
-                    </div>
-                    <div className="font-extrabold text-sm text-slate-900">{activeContract.order.clientName}</div>
-                    {activeContract.order.companyName && (
-                      <div className="font-semibold text-slate-800">{activeContract.order.companyName}</div>
-                    )}
-                    <div className="text-slate-600">Phone: {activeContract.order.clientPhone}</div>
-                    {activeContract.order.clientEmail && (
-                      <div className="text-slate-600">Email: {activeContract.order.clientEmail}</div>
-                    )}
-                    {activeContract.order.gstin && (
-                      <div className="text-slate-700 font-semibold">Client GSTIN: {activeContract.order.gstin}</div>
-                    )}
-                    {activeContract.order.billingAddress && (
-                      <div className="text-slate-600 text-[10px] mt-1">{activeContract.order.billingAddress}</div>
-                    )}
-                  </div>
-
-                  <div>
-                    <div className="text-[10px] uppercase font-bold text-amber-800 tracking-wider mb-1">
-                      Site & Project Details:
-                    </div>
-                    <div className="font-semibold text-slate-900">
-                      Site: {activeContract.order.siteAddress || "Site as per agreement"}
-                    </div>
-                    {activeContract.order.clientPoReference && (
-                      <div className="text-slate-700 font-bold mt-1">
-                        Client PO Reference: {activeContract.order.clientPoReference}
-                      </div>
-                    )}
-                    <div className="text-slate-600 mt-1">
-                      Commencement Date:{" "}
-                      <span className="font-bold text-slate-800">
-                        {activeContract.order.startDate
-                          ? new Date(activeContract.order.startDate).toLocaleDateString()
-                          : "Immediate on advance"}
-                      </span>
-                    </div>
-                    <div className="text-slate-600">
-                      Target Completion:{" "}
-                      <span className="font-bold text-slate-800">
-                        {activeContract.order.expectedCompletionDate
-                          ? new Date(activeContract.order.expectedCompletionDate).toLocaleDateString()
-                          : "As mutually agreed"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Part 2: Scope of Civil Works */}
-                <div className="mb-6">
-                  <div className="text-[11px] font-bold text-slate-900 uppercase tracking-wider mb-2">
-                    Scope of Works & Bill of Quantities (BOQ)
-                  </div>
-                  <table className="w-full text-left border-collapse border border-slate-300">
-                    <thead>
-                      <tr className="bg-slate-100 text-slate-800 border-b border-slate-300 font-bold text-[11px]">
-                        <th className="p-2.5 border-r border-slate-300 w-12 text-center">#</th>
-                        <th className="p-2.5 border-r border-slate-300">Category & Specification</th>
-                        <th className="p-2.5 border-r border-slate-300 w-16 text-center">SAC</th>
-                        <th className="p-2.5 border-r border-slate-300 w-16 text-center">Unit</th>
-                        <th className="p-2.5 border-r border-slate-300 w-20 text-right">Qty</th>
-                        <th className="p-2.5 border-r border-slate-300 w-24 text-right">Rate (₹)</th>
-                        <th className="p-2.5 w-28 text-right">Amount (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {(activeContract.items || []).map((it: any, i: number) => (
-                        <tr key={it.id || i}>
-                          <td className="p-2.5 border-r border-slate-200 text-center font-semibold text-slate-500">
-                            {i + 1}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200">
-                            <div className="font-bold text-slate-900">{it.category}</div>
-                            <div className="text-slate-600 text-[11px]">{it.description}</div>
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-center text-slate-600">
-                            {it.hsnSacCode || "9954"}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-center font-medium">
-                            {it.unit}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right">
-                            {it.quantity}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right">
-                            ₹{Number(it.unitRate).toLocaleString("en-IN")}
-                          </td>
-                          <td className="p-2.5 text-right font-bold text-slate-900">
-                            ₹{Number(it.amount).toLocaleString("en-IN")}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Part 3: Commercial Consideration Box */}
-                <div className="flex justify-end mb-6">
-                  <div className="w-80 bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
-                    <div className="flex justify-between items-center text-slate-700">
-                      <span className="font-semibold">Agreed Contract Value:</span>
-                      <span className="font-black text-sm text-slate-950">
-                        ₹{Number(activeContract.order.agreedContractValue).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center text-emerald-800 pt-1 border-t border-slate-200">
-                      <span className="font-semibold">Advance Amount Agreed:</span>
-                      <span className="font-black text-sm text-emerald-700">
-                        ₹{Number(activeContract.order.advanceAgreed).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center text-slate-600 pt-1 border-t border-slate-200">
-                      <span>Balance on Stage RA Bills:</span>
-                      <span className="font-bold text-slate-800">
-                        ₹{(
-                          Number(activeContract.order.agreedContractValue) -
-                          Number(activeContract.order.advanceAgreed)
-                        ).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Part 4: Legal Conditions of Contract & Bank Remittance */}
-                <div className="grid grid-cols-2 gap-6 pt-4 border-t border-slate-200 text-[11px] text-slate-600">
-                  <div>
-                    <div className="font-bold text-slate-900 uppercase tracking-wider mb-1">
-                      General Conditions of Contract (GCC):
-                    </div>
-                    <div className="space-y-1.5 leading-relaxed text-[10px]">
-                      <p>
-                        <strong className="text-slate-800">1. Standards of Execution:</strong> All civil and fabrication works shall adhere strictly to Bureau of Indian Standards (IS 456, IS 1786).
-                      </p>
-                      <p>
-                        <strong className="text-slate-800">2. Billing & Measurement:</strong> Running Account (RA) bills shall be presented based on verified joint measurements taken at site.
-                      </p>
-                      <p>
-                        <strong className="text-slate-800">3. Site Facilities:</strong> The Employer shall provide continuous unobstructed access, adequate construction water, and power connection at the work site.
-                      </p>
-                      <p>
-                        <strong className="text-slate-800">4. Settlement of Disputes:</strong> Any dispute arising out of this contract shall be referred to arbitration under the Indian Arbitration & Conciliation Act, jurisdiction Tamil Nadu.
-                      </p>
-                      {activeContract.order.contractTerms && (
-                        <p className="p-2 rounded bg-amber-50 border border-amber-200 text-amber-900 mt-2 font-medium">
-                          <strong>Special Project Terms:</strong> {activeContract.order.contractTerms}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="font-bold text-slate-900 uppercase tracking-wider mb-1">
-                      Designated Bank Account for Remittance:
-                    </div>
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 space-y-1 text-[11px]">
-                      <div className="font-bold text-slate-900">
-                        Bank: {activeContract.bankAccount?.bankName || "— not set —"}
-                      </div>
-                      <div>
-                        A/C Name: {activeContract.bankAccount?.accountHolderName || activeContract.company?.companyName || "Kandhan Groups"}
-                      </div>
-                      <div>
-                        Account No:{" "}
-                        <span className="font-mono font-bold text-slate-900">
-                          {activeContract.bankAccount?.accountNumber || "— not set —"}
-                        </span>
-                      </div>
-                      <div>
-                        IFSC Code:{" "}
-                        <span className="font-mono font-bold text-slate-900">
-                          {activeContract.bankAccount?.ifscCode || "— not set —"}
-                        </span>
-                      </div>
-                      <div>
-                        Branch: {activeContract.bankAccount?.branch || "— not set —"}
-                      </div>
-                      {activeContract.bankAccount?.upiId && (
-                        <div className="text-amber-800 font-semibold">
-                          UPI: {activeContract.bankAccount?.upiId}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Dual Attestation Signatures */}
-                    <div className="mt-8 flex justify-between items-end text-center">
-                      <div>
-                        <div className="w-36 border-b border-slate-400 mb-1"></div>
-                        <div className="text-[10px] font-bold text-slate-800">
-                          Accepted & Confirmed by CLIENT
-                        </div>
-                        <div className="text-[9px] text-slate-500">Authorized Signature & Seal</div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[10px] font-bold text-slate-900">For KANDHAN GROUPS</div>
-                        <div className="w-36 border-b border-slate-400 my-4 ml-auto"></div>
-                        <div className="text-[9px] text-slate-500">Authorized Signatory</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================== */}
-      {/* ATTACH / UPLOAD SIGNED WORK ORDER OR CLIENT PO MODAL */}
-      {/* ======================================================== */}
       {uploadModalOpen && orderToUpload && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs" onClick={() => setUploadModalOpen(false)}>
           <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between mb-3">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">Work order files</h3>
+                <h3 className="text-base font-extrabold text-slate-900">Client PO &amp; files</h3>
                 <p className="text-xs text-slate-500">
                   <span className="font-mono font-bold text-emerald-700">{orderToUpload.orderNumber}</span> · {orderToUpload.clientName}
                 </p>
@@ -742,7 +418,7 @@ export default function WorkOrdersPage() {
             <AttachmentsPanel
               entityType="ORDER"
               entityId={orderToUpload.id}
-              kinds={["CLIENT_PO", "CONTRACT", "DRAWING", "SITE_PHOTO", "OTHER"]}
+              kinds={["CLIENT_PO"]}
               onChange={() => fetchOrders()}
             />
           </div>
@@ -758,7 +434,7 @@ export default function WorkOrdersPage() {
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-200">
               <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
                 <Edit3 className="w-5 h-5 text-blue-600" />
-                Edit Work Order: <span className="font-mono text-emerald-700">{editOrderNumber}</span>
+                Edit Sales Order: <span className="font-mono text-emerald-700">{editOrderNumber}</span>
               </h2>
               <button
                 suppressHydrationWarning
@@ -769,55 +445,7 @@ export default function WorkOrdersPage() {
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Contract Value (₹) *</label>
-                  <input
-                    suppressHydrationWarning
-                    type="number"
-                    required
-                    value={editContractValue}
-                    onChange={(e) => setEditContractValue(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Advance Agreed (₹)</label>
-                  <input
-                    suppressHydrationWarning
-                    type="number"
-                    value={editAdvanceAgreed}
-                    onChange={(e) => setEditAdvanceAgreed(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Start Date *</label>
-                  <input
-                    suppressHydrationWarning
-                    type="date"
-                    required
-                    value={editStartDate}
-                    onChange={(e) => setEditStartDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Target Completion Date</label>
-                  <input
-                    suppressHydrationWarning
-                    type="date"
-                    value={editCompletionDate}
-                    onChange={(e) => setEditCompletionDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                  />
-                </div>
-              </div>
+              <p className="text-xs text-slate-500">Items, value, GST and terms are the confirmed quotation version's and cannot be changed here.</p>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -846,17 +474,6 @@ export default function WorkOrdersPage() {
                     <option value="ON_HOLD">ON_HOLD</option>
                   </select>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Special Contract Clauses / Notes</label>
-                <textarea
-                  rows={3}
-                  value={editContractTerms}
-                  onChange={(e) => setEditContractTerms(e.target.value)}
-                  placeholder="Special milestones, penalty terms, or client materials supply conditions..."
-                  className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                />
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
@@ -893,13 +510,13 @@ export default function WorkOrdersPage() {
                 <AlertTriangle className="w-5 h-5 text-rose-600" />
               </div>
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">Delete Work Order</h3>
+                <h3 className="text-base font-extrabold text-slate-900">Delete Sales Order</h3>
                 <p className="text-xs text-slate-500">Permanently removes this project record.</p>
               </div>
             </div>
 
             <p className="text-xs text-slate-700 leading-relaxed mb-4">
-              Are you sure you want to delete Work Order{" "}
+              Are you sure you want to delete Sales Order{" "}
               <span className="font-mono font-bold text-emerald-700">{orderToDelete.orderNumber}</span> for{" "}
               <span className="font-extrabold text-slate-900">{orderToDelete.clientName}</span>?
             </p>
@@ -926,7 +543,7 @@ export default function WorkOrdersPage() {
                 disabled={deleting}
                 className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/20 cursor-pointer disabled:opacity-50"
               >
-                {deleting ? "Deleting..." : "Yes, Delete Work Order"}
+                {deleting ? "Deleting..." : "Yes, Delete Sales Order"}
               </button>
             </div>
           </div>

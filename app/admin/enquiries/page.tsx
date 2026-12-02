@@ -3,6 +3,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import RowMenu from "@/components/admin/RowMenu";
+import SearchSelect from "@/components/admin/SearchSelect";
+import ClientDialog, { clientOption } from "@/components/admin/ClientDialog";
 import { quoteLabel } from "@/lib/format";
 
 interface EnquiryItem {
@@ -98,7 +100,7 @@ function EnquiriesInner() {
 
   // New enquiry
   const [createOpen, setCreateOpen] = useState(!!preselectedClientId);
-  const [mode, setMode] = useState<"EXISTING" | "NEW">("EXISTING");
+  const [addClient, setAddClient] = useState<string | null>(null);
   const [form, setForm] = useState({ clientId: preselectedClientId || "", name: "", phone: "", email: "", companyName: "", gstin: "", remarks: "", followupNote: "", nextReminderDate: "" });
   const [saving, setSaving] = useState(false);
 
@@ -136,7 +138,6 @@ function EnquiriesInner() {
   useEffect(() => {
     if (preselectedClientId) {
       setForm((f) => ({ ...f, clientId: preselectedClientId }));
-      setMode("EXISTING");
       setCreateOpen(true);
     }
   }, [preselectedClientId]);
@@ -150,16 +151,14 @@ function EnquiriesInner() {
 
   async function createEnquiry(e: React.FormEvent) {
     e.preventDefault();
-    if (mode === "EXISTING" && !form.clientId) return alert("Choose a client, or switch to New client.");
+    if (!form.clientId) return alert("Choose the client, or add a new one from the search.");
     setSaving(true);
     try {
       const base = { description: form.remarks, followupNotes: form.followupNote || null, nextReminderDate: form.nextReminderDate || null };
       await call(
         "/api/admin/enquiries",
         "POST",
-        mode === "EXISTING"
-          ? { ...base, clientId: form.clientId }
-          : { ...base, name: form.name, phone: form.phone, email: form.email || null, companyName: form.companyName || null, gstin: form.gstin || null }
+        { ...base, clientId: form.clientId }
       );
       setCreateOpen(false);
       setForm({ clientId: "", name: "", phone: "", email: "", companyName: "", gstin: "", remarks: "", followupNote: "", nextReminderDate: "" });
@@ -270,7 +269,7 @@ function EnquiriesInner() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Enquiries</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Every lead, its remarks and follow-ups. Status updates itself when a quotation or work order is made.</p>
+          <p className="text-sm text-slate-500 mt-0.5">Every lead, its remarks and follow-ups. Status updates itself when a quotation or sales order is made.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={load} className={btnGhost}>
@@ -401,62 +400,33 @@ function EnquiriesInner() {
         )}
       </div>
 
+      {addClient !== null && (
+        <ClientDialog
+          initial={addClient}
+          onClose={() => setAddClient(null)}
+          onCreated={(c) => {
+            setClients((cs) => [c, ...cs]);
+            setForm((f) => ({ ...f, clientId: c.id }));
+            setAddClient(null);
+          }}
+        />
+      )}
+
       {/* New enquiry */}
       {createOpen && (
         <Modal title="New enquiry" subtitle="An enquiry number is given automatically." onClose={() => setCreateOpen(false)}>
           <form onSubmit={createEnquiry} className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
-              {(["EXISTING", "NEW"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMode(m)}
-                  className={`py-2 rounded-lg text-sm font-bold ${mode === m ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
-                >
-                  {m === "EXISTING" ? "Existing client" : "New client"}
-                </button>
-              ))}
+            <div>
+              <label className={label}>Client *</label>
+              <SearchSelect
+                value={form.clientId}
+                onChange={(id) => setForm({ ...form, clientId: id })}
+                options={clients.map(clientOption)}
+                placeholder="Search name, company, phone…"
+                addNewLabel="Add new client"
+                onAddNew={(typed) => setAddClient(typed)}
+              />
             </div>
-
-            {mode === "EXISTING" ? (
-              <div>
-                <label className={label}>Client *</label>
-                <select value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} className={input} required>
-                  <option value="">Choose a client…</option>
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.clientCode ? `${c.clientCode} · ` : ""}
-                      {c.name}
-                      {c.companyName ? ` (${c.companyName})` : ""} · {c.phone}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={label}>Name *</label>
-                  <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={input} required />
-                </div>
-                <div>
-                  <label className={label}>Phone *</label>
-                  <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={input} inputMode="tel" required />
-                </div>
-                <div>
-                  <label className={label}>Company</label>
-                  <input value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} className={input} />
-                </div>
-                <div>
-                  <label className={label}>Email</label>
-                  <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={input} />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className={label}>GSTIN</label>
-                  <input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })} className={`${input} font-mono`} maxLength={15} />
-                </div>
-                <p className="sm:col-span-2 text-xs text-slate-500">If this phone number is already saved, the enquiry is added to that client — no duplicate is created.</p>
-              </div>
-            )}
 
             <div>
               <label className={label}>Enquiry details *</label>
@@ -599,7 +569,7 @@ function EnquiriesInner() {
                   <div className="flex gap-2"><dt className="w-24 shrink-0 text-slate-500">Quotation</dt><dd className="font-mono">{quoteLabel(viewing.quoteNumber, viewing.quoteRevision)}</dd></div>
                 )}
                 {viewing.orderNumber && (
-                  <div className="flex gap-2"><dt className="w-24 shrink-0 text-slate-500">Work order</dt><dd className="font-mono font-bold text-emerald-700">{viewing.orderNumber}</dd></div>
+                  <div className="flex gap-2"><dt className="w-24 shrink-0 text-slate-500">Sales order</dt><dd className="font-mono font-bold text-emerald-700">{viewing.orderNumber}</dd></div>
                 )}
                 <div>
                   <dt className="text-slate-500">Details</dt>

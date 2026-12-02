@@ -76,7 +76,6 @@ export function computeTax(taxable: number, gstRate: number, interState: boolean
 }
 
 export interface LineInput {
-  category?: string | null;
   description: string;
   unit?: string | null;
   quantity: number;
@@ -88,10 +87,9 @@ export interface LineInput {
 
 export interface ComputedLine {
   itemOrder: number;
-  category: string;
   description: string;
   unit: string;
-  hsnSacCode: string;
+  hsnSacCode: string | null;
   quantity: number;
   unitRate: number;
   costRate: number;
@@ -121,10 +119,9 @@ export function computeQuote(
           : 0;
     return {
       itemOrder: idx,
-      category: it.category?.trim() || "Civil Works",
       description: it.description.trim(),
-      unit: it.unit?.trim() || "sq.ft",
-      hsnSacCode: it.hsnSacCode?.trim() || opts.defaultSac || DEFAULT_SAC_CODE,
+      unit: it.unit?.trim() || "",
+      hsnSacCode: it.hsnSacCode?.trim() || null, // optional: entered per item
       quantity: qty,
       unitRate: rate,
       costRate: cost,

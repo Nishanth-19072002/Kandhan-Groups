@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { salesInvoices, purchaseBills, clients, vendors, gstMonthlyReconciliations } from "@/lib/db/schema";
+import { salesInvoices, clients, gstMonthlyReconciliations } from "@/lib/db/schema";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getCompany } from "@/lib/server/company";
 import { gstSetOff, money } from "@/lib/tax";
-import { eq, and, gte, lte, ne } from "drizzle-orm";
+import { eq, and, gte, lte, ne, sql } from "drizzle-orm";
 
 export async function GET(req: Request) {
   const user = await getAuthenticatedUser();
@@ -31,9 +31,9 @@ export async function GET(req: Request) {
       igstAmount: salesInvoices.igstAmount,
       totalInvoiceAmount: salesInvoices.totalInvoiceAmount,
       gstRate: salesInvoices.gstRate,
-      clientName: clients.name,
-      companyName: clients.companyName,
-      clientGstin: clients.gstin,
+      clientName: sql<string>`coalesce(${salesInvoices.buyerName}, ${clients.name})`,
+      companyName: sql<string | null>`coalesce(${salesInvoices.buyerCompany}, ${clients.companyName})`,
+      clientGstin: sql<string | null>`coalesce(${salesInvoices.buyerGstin}, ${clients.gstin})`,
     })
     .from(salesInvoices)
     .innerJoin(clients, eq(salesInvoices.clientId, clients.id))
@@ -46,24 +46,6 @@ export async function GET(req: Request) {
         eq(salesInvoices.status, "ACTIVE")
       )
     );
-
-  const purchases = await db
-    .select({
-      vendorInvoiceNumber: purchaseBills.vendorInvoiceNumber,
-      billDate: purchaseBills.billDate,
-      category: purchaseBills.category,
-      taxableValue: purchaseBills.taxableValue,
-      cgstAmount: purchaseBills.cgstAmount,
-      sgstAmount: purchaseBills.sgstAmount,
-      igstAmount: purchaseBills.igstAmount,
-      totalBillAmount: purchaseBills.totalBillAmount,
-      itcEligibility: purchaseBills.itcEligibility,
-      vendorName: vendors.name,
-      vendorGstin: vendors.gstin,
-    })
-    .from(purchaseBills)
-    .innerJoin(vendors, eq(purchaseBills.vendorId, vendors.id))
-    .where(and(gte(purchaseBills.billDate, startDate), lte(purchaseBills.billDate, endDate)));
 
   const [company, [recon]] = await Promise.all([
     getCompany(),
@@ -94,36 +76,21 @@ export async function GET(req: Request) {
   }
   lines.push("");
 
-  lines.push(row("--- SECTION 2: PURCHASE BILLS (GSTR-3B TABLE 4 ITC) ---"));
-  lines.push(row("Supplier Name", "Supplier GSTIN", "Bill No", "Bill Date", "Category", "Taxable Value (INR)", "CGST (INR)", "SGST (INR)", "IGST (INR)", "Total Bill (INR)", "ITC Eligibility"));
-  for (const p of purchases) {
-    lines.push(row(p.vendorName, p.vendorGstin || "UNREGISTERED", p.vendorInvoiceNumber, p.billDate, p.category, p.taxableValue, p.cgstAmount, p.sgstAmount, p.igstAmount, p.totalBillAmount, p.itcEligibility));
-  }
-  lines.push("");
-
-  const eligible = purchases.filter((p) => p.itcEligibility === "ELIGIBLE");
   const output = {
     cgst: sum(sales.map((s) => s.cgstAmount)) + (recon?.manualAdjustmentCgst || 0),
     sgst: sum(sales.map((s) => s.sgstAmount)) + (recon?.manualAdjustmentSgst || 0),
     igst: sum(sales.map((s) => s.igstAmount)) + (recon?.manualAdjustmentIgst || 0),
   };
-  const credit = {
-    cgst: sum(eligible.map((p) => p.cgstAmount)),
-    sgst: sum(eligible.map((p) => p.sgstAmount)),
-    igst: sum(eligible.map((p) => p.igstAmount)),
-  };
+  const credit = { cgst: 0, sgst: 0, igst: 0 }; // purchases / ITC not tracked yet
   const so = gstSetOff(output, credit);
 
-  lines.push(row("--- SECTION 3: MONTHLY GST SUMMARY ---"));
+  lines.push(row("--- SECTION 2: MONTHLY GST SUMMARY ---"));
   lines.push(row("", "CGST", "SGST", "IGST", "Total"));
   lines.push(row("Output tax (incl. adjustments)", output.cgst, output.sgst, output.igst, money(output.cgst + output.sgst + output.igst)));
-  lines.push(row("Eligible ITC", credit.cgst, credit.sgst, credit.igst, money(credit.cgst + credit.sgst + credit.igst)));
   lines.push(row("Net payable in cash", so.payableCgst, so.payableSgst, so.payableIgst, so.totalPayable));
-  lines.push(row("ITC carried forward", so.carryForwardCgst, so.carryForwardSgst, so.carryForwardIgst, so.totalCarryForward));
   lines.push(row("Taxable outward value", sum(sales.map((s) => s.taxableValue))));
-  lines.push(row("Taxable inward value", sum(purchases.map((p) => p.taxableValue))));
   if (recon?.adjustmentReason) lines.push(row("Adjustment reason", recon.adjustmentReason));
-  lines.push(row(sales.length === 0 && purchases.length === 0 ? "STATUS: NIL RETURN MONTH" : "STATUS: TAXABLE TRANSACTIONS PROCESSED"));
+  lines.push(row(sales.length === 0 ? "STATUS: NIL RETURN MONTH" : "STATUS: TAXABLE TRANSACTIONS PROCESSED"));
 
   // BOM so Excel opens the ₹/Unicode text correctly
   return new NextResponse("﻿" + lines.join("\r\n"), {

@@ -9,8 +9,8 @@ import { deleteStoredFile, getAttachmentRow } from "@/lib/server/services/attach
 export const DELETE = handler<{ id: string }>({}, async ({ user, params }) => {
   const a = await getAttachmentRow(params.id);
   const isOwner = a.uploadedByUserId === user.id;
-  if (!isOwner && !can(user.role, "purchases.delete")) throw new ApiError(403, "Only the uploader or accounts can remove this file.");
-  if (a.entityType === "INVOICE" && !can(user.role, "invoices.write")) throw new ApiError(403, "Not allowed");
+  if (!isOwner && !can(user.role, "invoices.write")) throw new ApiError(403, "Only the uploader or accounts can remove this file.");
+  if ((a.entityType === "INVOICE" || a.entityType === "PAYMENT") && !can(user.role, "invoices.write")) throw new ApiError(403, "Not allowed");
   await db.transaction(async (tx) => {
     await tx.delete(attachments).where(eq(attachments.id, a.id));
     await tx.insert(auditLogs).values({

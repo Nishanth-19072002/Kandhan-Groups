@@ -344,7 +344,7 @@ export default function UsersManagementPage() {
             Accountant
           </div>
           <p className="text-[11px] text-slate-600">
-            Client payment entries, vendor ITC bill verification, GST reports, and 1-click CA export.
+            Invoices, client payment entries, GST reports, and 1-click CA export.
           </p>
         </div>
       </div>

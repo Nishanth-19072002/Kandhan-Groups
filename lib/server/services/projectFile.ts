@@ -8,21 +8,19 @@ import {
   followups,
   invoicePayments,
   orderConfirmations,
-  purchaseBills,
   quotationRevisions,
   quotations,
   salesInvoices,
   users,
-  vendors,
 } from "@/lib/db/schema";
 import { notFound, type AuthUser } from "@/lib/server/api";
 import { can } from "@/lib/permissions";
 import { money } from "@/lib/tax";
 import { toPublicAttachment, type EntityType } from "./attachments";
 
-export type TraceType = "CLIENT" | "ENQUIRY" | "QUOTATION" | "ORDER" | "INVOICE" | "PURCHASE_BILL";
+export type TraceType = "CLIENT" | "ENQUIRY" | "QUOTATION" | "ORDER" | "INVOICE";
 
-/** Walks up the chain: invoice → work order → quotation → enquiry. */
+/** Walks up the chain: invoice → sales order → quotation → enquiry. */
 export async function resolveEnquiryOf(type: TraceType, id: string): Promise<string | null> {
   switch (type) {
     case "ENQUIRY":
@@ -43,10 +41,6 @@ export async function resolveEnquiryOf(type: TraceType, id: string): Promise<str
       const [i] = await db.select({ o: salesInvoices.orderConfirmationId }).from(salesInvoices).where(eq(salesInvoices.id, id));
       return i?.o ? resolveEnquiryOf("ORDER", i.o) : null;
     }
-    case "PURCHASE_BILL": {
-      const [b] = await db.select({ o: purchaseBills.orderConfirmationId }).from(purchaseBills).where(eq(purchaseBills.id, id));
-      return b?.o ? resolveEnquiryOf("ORDER", b.o) : null;
-    }
     default:
       return null;
   }
@@ -54,7 +48,7 @@ export async function resolveEnquiryOf(type: TraceType, id: string): Promise<str
 
 /**
  * The complete file for one enquiry: client, follow-ups, every quotation + revision,
- * the work order, invoices + payments, site purchases, all attachments and the audit trail.
+ * the sales order, invoices + payments, all attachments and the audit trail.
  */
 export async function getProjectFile(enquiryId: string, user: AuthUser) {
   const finance = can(user.role, "invoices.write");
@@ -84,29 +78,19 @@ export async function getProjectFile(enquiryId: string, user: AuthUser) {
       : Promise.resolve([]),
     quoteIds.length
       ? db
-          .select({ o: orderConfirmations, engineer: users.name })
+          .select({ o: orderConfirmations, orderValue: quotationRevisions.grandTotal })
           .from(orderConfirmations)
-          .leftJoin(users, eq(users.id, orderConfirmations.assignedEngineerId))
+          .innerJoin(quotationRevisions, eq(quotationRevisions.id, orderConfirmations.confirmedRevisionId))
           .where(inArray(orderConfirmations.quotationId, quoteIds))
       : Promise.resolve([]),
   ]);
   const orderIds = orderRows.map((r) => r.o.id);
 
-  const [invRows, billRows] = await Promise.all([
+  const invRows =
     orderIds.length && finance
-      ? db.select().from(salesInvoices).where(inArray(salesInvoices.orderConfirmationId, orderIds)).orderBy(desc(salesInvoices.invoiceDate))
-      : Promise.resolve([]),
-    orderIds.length
-      ? db
-          .select({ b: purchaseBills, vendorName: vendors.name })
-          .from(purchaseBills)
-          .innerJoin(vendors, eq(vendors.id, purchaseBills.vendorId))
-          .where(inArray(purchaseBills.orderConfirmationId, orderIds))
-          .orderBy(desc(purchaseBills.billDate))
-      : Promise.resolve([]),
-  ]);
+      ? await db.select().from(salesInvoices).where(inArray(salesInvoices.orderConfirmationId, orderIds)).orderBy(desc(salesInvoices.invoiceDate))
+      : [];
   const invoiceIds = invRows.map((i) => i.id);
-  const billIds = billRows.map((b) => b.b.id);
 
   const targets: [EntityType, string[]][] = [
     ["CLIENT", [row.client.id]],
@@ -114,7 +98,6 @@ export async function getProjectFile(enquiryId: string, user: AuthUser) {
     ["QUOTATION", quoteIds],
     ["ORDER", orderIds],
     ["INVOICE", invoiceIds],
-    ["PURCHASE_BILL", billIds],
   ];
   const fileConds = targets
     .filter(([, ids]) => ids.length)
@@ -169,22 +152,17 @@ export async function getProjectFile(enquiryId: string, user: AuthUser) {
   for (const p of payRows) paysByInvoice.set(p.invoiceId, [...(paysByInvoice.get(p.invoiceId) || []), p]);
 
   const activeTax = invRows.filter((i) => i.status === "ACTIVE" && i.invoiceType !== "PROFORMA");
-  const contractValue = orderRows.reduce((a, r) => a + r.o.agreedContractValue, 0);
+  const contractValue = orderRows.reduce((a, r) => a + r.orderValue, 0);
   const invoiced = activeTax.reduce((a, i) => a + i.totalInvoiceAmount, 0);
   const received = invRows.filter((i) => i.status === "ACTIVE").reduce((a, i) => a + i.amountPaid, 0);
-  const purchaseCost = billRows.reduce((a, b) => a + b.b.totalBillAmount, 0);
-  // Margin on taxable values (GST passes through via ITC, so it must not inflate either side)
-  const invoicedTaxable = activeTax.reduce((a, i) => a + i.taxableValue, 0);
-  const costTaxable = billRows.reduce((a, b) => a + b.b.taxableValue, 0);
 
   return {
     client: row.client,
     enquiry: { ...row.enquiry, assignedToName: row.assignedTo },
     followups: fuRows.map((r) => ({ ...r.f, userName: r.userName })),
     quotations: quotationsOut,
-    orders: orderRows.map((r) => ({ ...r.o, engineerName: r.engineer })),
+    orders: orderRows.map((r) => ({ ...r.o, orderValue: r.orderValue })),
     invoices: invRows.map((i) => ({ ...i, payments: paysByInvoice.get(i.id) || [] })),
-    purchaseBills: billRows.map((r) => ({ ...r.b, vendorName: r.vendorName })),
     attachments: fileRows.map((r) => toPublicAttachment({ ...r.a, uploadedByName: r.uploadedByName })),
     audit: auditRows.map((r) => ({ ...r.a, userName: r.userName })),
     canSeeFinance: finance,
@@ -196,10 +174,8 @@ export async function getProjectFile(enquiryId: string, user: AuthUser) {
             received: money(received),
             outstanding: money(invoiced - received),
             yetToInvoice: money(contractValue - invoiced),
-            purchaseCost: money(purchaseCost),
-            grossMarginExGst: money(invoicedTaxable - costTaxable),
           }
-        : { purchaseCost: money(purchaseCost) }),
+        : {}),
     },
   };
 }

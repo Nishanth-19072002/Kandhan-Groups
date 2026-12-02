@@ -1,6 +1,7 @@
 "use client";
 
 import RowMenu from "@/components/admin/RowMenu";
+import ClientDialog from "@/components/admin/ClientDialog";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -38,16 +39,6 @@ export default function ClientsPage() {
 
   // Create Client Modal State
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [createForm, setCreateForm] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    companyName: "",
-    gstin: "",
-    billingAddress: "",
-    siteAddress: "",
-  });
 
   // Edit Client Modal State
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -109,40 +100,6 @@ export default function ClientsPage() {
       console.error(err);
     } finally {
       setLoadingProfile(false);
-    }
-  }
-
-  // Create Client Submit
-  async function handleCreateClient(e: React.FormEvent) {
-    e.preventDefault();
-    setCreating(true);
-    try {
-      const res = await fetch("/api/admin/clients", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(createForm),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || "Failed to create client");
-        return;
-      }
-      setCreateModalOpen(false);
-      setCreateForm({
-        name: "",
-        phone: "",
-        email: "",
-        companyName: "",
-        gstin: "",
-        billingAddress: "",
-        siteAddress: "",
-      });
-      await fetchClients();
-    } catch (err) {
-      console.error(err);
-      alert("Error saving client profile.");
-    } finally {
-      setCreating(false);
     }
   }
 
@@ -365,7 +322,7 @@ export default function ClientsPage() {
                       </span>
                     </td>
 
-                    {/* Active Work Orders */}
+                    {/* Active Sales Orders */}
                     <td className="py-3.5 px-3 text-center">
                       <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {c.totalWorkOrders}
@@ -468,7 +425,7 @@ export default function ClientsPage() {
                     { id: "overview", label: "Overview & Addresses" },
                     { id: "enquiries", label: `Enquiries (${selectedClientProfile.enquiries.length})` },
                     { id: "quotes", label: `Quotations (${selectedClientProfile.quotations.length})` },
-                    { id: "orders", label: `Work Orders (${selectedClientProfile.orders.length})` },
+                    { id: "orders", label: `Sales Orders (${selectedClientProfile.orders.length})` },
                     { id: "invoices", label: `Tax Invoices (${selectedClientProfile.invoices.length})` },
                   ].map((t) => (
                     <button
@@ -592,17 +549,17 @@ export default function ClientsPage() {
                 {activeProfileTab === "orders" && (
                   <div className="space-y-2">
                     {selectedClientProfile.orders.length === 0 ? (
-                      <div className="text-center py-8 text-slate-500 text-xs">No active or confirmed work orders yet.</div>
+                      <div className="text-center py-8 text-slate-500 text-xs">No active or confirmed sales orders yet.</div>
                     ) : (
                       selectedClientProfile.orders.map((o: any) => (
                         <div key={o.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
                           <div>
                             <div className="font-mono font-bold text-emerald-800">{o.orderNumber}</div>
-                            <div className="text-slate-500 text-[11px] mt-0.5">Start: {o.startDate} | Status: {o.status}</div>
+                            <div className="text-slate-500 text-[11px] mt-0.5">Confirmed: {o.confirmedOn} | Status: {o.status}</div>
                           </div>
                           <div className="text-right">
-                            <div className="font-black text-slate-900 text-sm">₹{o.agreedContractValue.toLocaleString("en-IN")}</div>
-                            <div className="text-[11px] text-emerald-700 font-semibold">Advance: ₹{o.advanceAgreed.toLocaleString("en-IN")}</div>
+                            <div className="font-black text-slate-900 text-sm">₹{Number(o.orderValue).toLocaleString("en-IN")}</div>
+                            <div className="text-[11px] text-slate-500">incl. GST</div>
                           </div>
                         </div>
                       ))
@@ -641,133 +598,13 @@ export default function ClientsPage() {
       {/* 2. CREATE CLIENT MODAL */}
       {/* ======================================================== */}
       {createModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 text-slate-900">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-200">
-              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <Users className="w-5 h-5 text-amber-500" />
-                Add New Client Profile
-              </h2>
-              <button
-                suppressHydrationWarning
-                onClick={() => setCreateModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-800"
-              >
-              Close</button>
-            </div>
-
-            <form onSubmit={handleCreateClient} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Client Name *
-                  </label>
-                  <input
-                    suppressHydrationWarning
-                    type="text"
-                    required
-                    value={createForm.name}
-                    onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
-                    placeholder="e.g. S. Murugan"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Contact Phone *
-                  </label>
-                  <input
-                    suppressHydrationWarning
-                    type="text"
-                    required
-                    value={createForm.phone}
-                    onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
-                    placeholder="+91 98410 99887"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Company / Firm Name
-                  </label>
-                  <input
-                    suppressHydrationWarning
-                    type="text"
-                    value={createForm.companyName}
-                    onChange={(e) => setCreateForm({ ...createForm, companyName: e.target.value })}
-                    placeholder="e.g. Murugan Spinning Mills Pvt Ltd"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Client GSTIN
-                  </label>
-                  <input
-                    suppressHydrationWarning
-                    type="text"
-                    value={createForm.gstin}
-                    onChange={(e) => setCreateForm({ ...createForm, gstin: e.target.value })}
-                    placeholder="33AAAAA0000A1Z5"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs uppercase font-mono focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Email Address
-                </label>
-                <input
-                  suppressHydrationWarning
-                  type="email"
-                  value={createForm.email}
-                  onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
-                  placeholder="contact@murugantextiles.com"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Billing Address
-                </label>
-                <textarea
-                  suppressHydrationWarning
-                  rows={2}
-                  value={createForm.billingAddress}
-                  onChange={(e) => setCreateForm({ ...createForm, billingAddress: e.target.value })}
-                  placeholder="Official registered company / GST address..."
-                  className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
-                <button
-                  suppressHydrationWarning
-                  type="button"
-                  onClick={() => setCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  suppressHydrationWarning
-                  type="submit"
-                  disabled={creating}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 cursor-pointer disabled:opacity-50"
-                >
-                  {creating ? "Saving..." : "Save Client Profile"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <ClientDialog
+          onClose={() => setCreateModalOpen(false)}
+          onCreated={() => {
+            setCreateModalOpen(false);
+            fetchClients();
+          }}
+        />
       )}
 
       {/* ======================================================== */}
@@ -905,7 +742,7 @@ export default function ClientsPage() {
           <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 text-slate-900">
             <h2 className="text-base font-extrabold text-slate-900 mb-2">Delete Client Record?</h2>
             <p className="text-xs text-slate-600 mb-4 leading-relaxed">
-              Are you sure you want to permanently delete <span className="font-extrabold text-slate-900">{clientToDelete.name}</span> ({clientToDelete.companyName || "Direct"})? Clients with active ongoing Work Orders or recorded Tax Invoices cannot be deleted.
+              Are you sure you want to permanently delete <span className="font-extrabold text-slate-900">{clientToDelete.name}</span> ({clientToDelete.companyName || "Direct"})? Clients with active ongoing Sales Orders or recorded Tax Invoices cannot be deleted.
             </p>
 
             {deleteError && (

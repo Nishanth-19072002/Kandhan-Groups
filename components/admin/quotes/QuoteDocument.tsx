@@ -74,17 +74,20 @@ export function Letterhead({ company }: { company: QuoteCompany | null | undefin
 export function netOfDiscount(lines: QuoteLine[], totals: QuoteTotals): QuoteLine[] {
   if (!totals.discountAmount || totals.discountAmount <= 0 || !totals.subtotal) return lines;
   const factor = totals.discountPercent ? 1 - totals.discountPercent / 100 : (totals.subtotal - totals.discountAmount) / totals.subtotal;
-  const target = Math.round((totals.subtotal - totals.discountAmount) * 100);
-  const out = lines.map((l) => {
-    const rate = Math.round(l.unitRate * factor * 100) / 100;
-    return { ...l, unitRate: rate, amount: Math.round(rate * l.quantity * 100) / 100 };
-  });
-  const diff = target - out.reduce((a, l) => a + Math.round(l.amount * 100), 0);
-  if (diff !== 0 && out.length) {
-    const last = out[out.length - 1];
-    out[out.length - 1] = { ...last, amount: (Math.round(last.amount * 100) + diff) / 100 };
+  const target = Math.round((totals.subtotal - totals.discountAmount) * 100); // paise
+  // 1) discounted amount per line, 2) paise rounding absorbed by the largest line,
+  // 3) rate derived from the amount, so rate × qty matches what is printed
+  const amountsP = lines.map((l) => Math.round(l.amount * factor * 100));
+  const diff = target - amountsP.reduce((x, y) => x + y, 0);
+  if (diff !== 0 && amountsP.length) {
+    const biggest = amountsP.indexOf(Math.max(...amountsP));
+    amountsP[biggest] += diff;
   }
-  return out;
+  return lines.map((l, i) => ({
+    ...l,
+    amount: amountsP[i] / 100,
+    unitRate: l.quantity ? Math.round((amountsP[i] / l.quantity)) / 100 : l.unitRate,
+  }));
 }
 
 export function fmtDocDate(d?: string | null) {
@@ -107,10 +110,15 @@ export default function QuoteDocument(props: {
   scopeOfWork?: string | null;
   terms?: string | null;
   bank?: QuoteBank | null;
+  /** Reuse for the Sales Order: its own title + number, plus reference lines (e.g. confirmed quote, client PO). */
+  title?: string;
+  numberLabel?: string;
+  refs?: { label: string; value: React.ReactNode }[];
 }) {
   const { company, client, totals, bank } = props;
   const taxable = Math.max(0, totals.subtotal - totals.discountAmount);
   const lines = netOfDiscount(props.lines, totals);
+  const hasHsn = lines.some((l) => (l.hsnSacCode || "").trim());
   const roundOff = Math.round((totals.grandTotal - taxable - totals.cgstAmount - totals.sgstAmount - totals.igstAmount) * 100) / 100;
 
   return (
@@ -119,9 +127,14 @@ export default function QuoteDocument(props: {
       <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-slate-900 pb-5">
         <Letterhead company={company} />
         <div className="sm:text-right shrink-0">
-          <div className="text-lg font-black tracking-widest text-amber-700">QUOTATION</div>
-          <div className="font-mono font-bold text-base">{quoteLabel(props.quoteNumber, props.revision)}</div>
+          <div className="text-lg font-black tracking-widest text-amber-700">{props.title || "QUOTATION"}</div>
+          <div className="font-mono font-bold text-base">{props.numberLabel || quoteLabel(props.quoteNumber, props.revision)}</div>
           <div className="text-xs text-slate-600">Date: {fmtDocDate(props.date)}</div>
+          {props.refs?.map((r) => (
+            <div key={r.label} className="text-xs text-slate-600">
+              {r.label}: <span className="font-mono font-semibold text-slate-800">{r.value}</span>
+            </div>
+          ))}
         </div>
       </header>
 
@@ -148,6 +161,7 @@ export default function QuoteDocument(props: {
           <tr>
             <th className="border border-slate-300 px-2 py-2 w-10 text-center">#</th>
             <th className="border border-slate-300 px-2 py-2 text-left">Description</th>
+            {hasHsn && <th className="border border-slate-300 px-2 py-2 w-20 text-center">HSN/SAC</th>}
             <th className="border border-slate-300 px-2 py-2 w-20 text-center">Unit</th>
             <th className="border border-slate-300 px-2 py-2 w-20 text-right">Qty</th>
             <th className="border border-slate-300 px-2 py-2 w-28 text-right">Rate (₹)</th>
@@ -159,6 +173,7 @@ export default function QuoteDocument(props: {
             <tr key={i} className="align-top">
               <td className="border border-slate-300 px-2 py-2 text-center text-slate-500">{i + 1}</td>
               <td className="border border-slate-300 px-2 py-2 whitespace-pre-line">{l.description}</td>
+              {hasHsn && <td className="border border-slate-300 px-2 py-2 text-center font-mono text-xs">{l.hsnSacCode || ""}</td>}
               <td className="border border-slate-300 px-2 py-2 text-center">{l.unit}</td>
               <td className="border border-slate-300 px-2 py-2 text-right">{Number(l.quantity).toLocaleString("en-IN")}</td>
               <td className="border border-slate-300 px-2 py-2 text-right">{inr(l.unitRate)}</td>

@@ -69,16 +69,17 @@ export async function GET(
       })
     );
 
-    // 3. Work Orders
+    // 3. Sales Orders
     const clientOrders = (
       await db
-        .select({ o: orderConfirmations })
+        .select({ o: orderConfirmations, orderValue: quotationRevisions.grandTotal })
         .from(orderConfirmations)
         .innerJoin(quotations, eq(quotations.id, orderConfirmations.quotationId))
         .innerJoin(enquiries, eq(enquiries.id, quotations.enquiryId))
+        .innerJoin(quotationRevisions, eq(quotationRevisions.id, orderConfirmations.confirmedRevisionId))
         .where(eq(enquiries.clientId, id))
         .orderBy(desc(orderConfirmations.createdAt))
-    ).map((r) => r.o);
+    ).map((r) => ({ ...r.o, orderValue: r.orderValue }));
 
     // 4. Invoices
     const clientInvoices = await db
@@ -129,7 +130,7 @@ export const PUT = handler<{ id: string }>({}, async ({ req, user, params }) => 
   });
 });
 
-/** Deletes a client with no work orders/invoices, plus their enquiries, quotes, follow-ups and files — atomically. */
+/** Deletes a client with no sales orders/invoices, plus their enquiries, quotes, follow-ups and files — atomically. */
 export const DELETE = handler<{ id: string }>({ permission: "clients.delete" }, async ({ user, params }) => {
   const id = params.id;
   return db.transaction(async (tx) => {
@@ -144,7 +145,7 @@ export const DELETE = handler<{ id: string }>({ permission: "clients.delete" }, 
         .where(eq(enquiries.clientId, id)),
       tx.select({ n: sql<number>`count(*)` }).from(salesInvoices).where(eq(salesInvoices.clientId, id)),
     ]);
-    if (Number(o?.n) > 0) throw badRequest("Cannot delete a client with Work Orders. Delete or complete the orders first.");
+    if (Number(o?.n) > 0) throw badRequest("Cannot delete a client with Sales Orders. Delete or complete the orders first.");
     if (Number(inv?.n) > 0) throw badRequest("Cannot delete a client with invoices on record (GST).");
 
     const quoteIds = (

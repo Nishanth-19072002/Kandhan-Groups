@@ -56,7 +56,7 @@ export type EnquiryStatus = "OPEN" | "QUOTATION_SENT" | "CONFIRMED" | "CANCELLED
 
 /**
  * Enquiry status is never picked by hand (except Cancel / Reopen). It follows the documents:
- * work order exists → CONFIRMED, any quotation → QUOTATION_SENT, otherwise OPEN.
+ * sales order exists → CONFIRMED, any quotation → QUOTATION_SENT, otherwise OPEN.
  * A CANCELLED enquiry stays cancelled unless `reopen` is set or a new quote/order is made.
  */
 export async function syncEnquiryStatus(tx: DbOrTx, enquiryId: string | null | undefined, opts: { reopen?: boolean } = {}) {

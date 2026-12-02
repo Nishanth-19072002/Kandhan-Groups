@@ -42,7 +42,7 @@ export const enquiries = sqliteTable("enquiries", {
   description: text("description"),
   estimatedBudget: real("estimated_budget"),
   status: text("status", {
-    // Set automatically: OPEN → QUOTATION_SENT (quote made) → CONFIRMED (work order). CANCELLED is manual.
+    // Set automatically: OPEN → QUOTATION_SENT (quote made) → CONFIRMED (sales order). CANCELLED is manual.
     enum: ["OPEN", "QUOTATION_SENT", "CONFIRMED", "CANCELLED"],
   }).notNull().default("OPEN"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
@@ -123,10 +123,9 @@ export const quotationItems = sqliteTable("quotation_items", {
   id: text("id").primaryKey(),
   revisionId: text("revision_id").notNull().references(() => quotationRevisions.id, { onDelete: "cascade" }),
   itemOrder: integer("item_order").notNull().default(0),
-  category: text("category").notNull(),
   description: text("description").notNull(),
-  hsnSacCode: text("hsn_sac_code").default("9954"),
-  unit: text("unit").notNull(), // sq.ft, r.ft, cu.ft, nos, bags, tons, lump_sum
+  hsnSacCode: text("hsn_sac_code"), // optional, entered per item
+  unit: text("unit").notNull().default(""), // optional: sq.ft, r.ft, nos, lump sum…
   quantity: real("quantity").notNull(),
   costRate: real("cost_rate").default(0), // Internal Base Cost (Hidden on Letterhead/PDF)
   marginPercent: real("margin_percent").default(0), // Profit Margin % (Hidden on Letterhead/PDF)
@@ -136,21 +135,17 @@ export const quotationItems = sqliteTable("quotation_items", {
   index("idx_quote_items_revision").on(t.revisionId),
 ]);
 
-// 8. Order Confirmations / Work Orders
+// 8. Sales Orders (table name kept as order_confirmations). Created when a quotation version is confirmed.
 export const orderConfirmations = sqliteTable("order_confirmations", {
   id: text("id").primaryKey(),
-  orderNumber: text("order_number").notNull().unique(), // KG/WO/26-27/001
+  orderNumber: text("order_number").notNull().unique(), // KG/SO/26-27/001
   // Enquiry and client are reached through the quotation (single chain)
   quotationId: text("quotation_id").notNull().references(() => quotations.id),
   confirmedRevisionId: text("confirmed_revision_id").notNull().references(() => quotationRevisions.id),
+  confirmedOn: text("confirmed_on").notNull(), // date of confirmation
   clientPoReference: text("client_po_reference"),
-  contractTerms: text("contract_terms"),
   bankAccountId: text("bank_account_id"),
-  agreedContractValue: real("agreed_contract_value").notNull(),
-  advanceAgreed: real("advance_agreed").notNull(),
-  startDate: text("start_date").notNull(),
-  expectedCompletionDate: text("expected_completion_date"),
-  assignedEngineerId: text("assigned_engineer_id").references(() => users.id),
+  // Items, value, GST and terms are the confirmed version's (confirmedRevisionId) — never stored twice
   status: text("status", {
     enum: ["ACTIVE", "IN_PROGRESS", "COMPLETED", "ON_HOLD"],
   }).notNull().default("ACTIVE"),
@@ -159,20 +154,19 @@ export const orderConfirmations = sqliteTable("order_confirmations", {
   uniqueIndex("uq_orders_quotation").on(t.quotationId),
 ]);
 
-// 10. Sales Invoices (Output GST). Tax invoices AND proformas (invoice_type) live here.
-//     Every new invoice belongs to a Work Order; client & quotation are copied from it
-//     at issue time (a legal snapshot) and are never typed in by the user.
+// 10. Sales Invoices (Output GST). Raised from a Sales Order (bills its confirmed items) or directly for a client.
+//     Bill-to (buyer_*) and the seller's details + bank (seller_snapshot) are saved on the invoice when issued,
+//     so an issued invoice never changes when the client or company record is edited later.
+//     invoice_type only marks old proformas kept for the record; new invoices are always TAX_INVOICE.
 export const salesInvoices = sqliteTable("sales_invoices", {
   id: text("id").primaryKey(),
   orderConfirmationId: text("order_confirmation_id").references(() => orderConfirmations.id),
-  quotationId: text("quotation_id").references(() => quotations.id),
   clientId: text("client_id").notNull().references(() => clients.id),
   invoiceNumber: text("invoice_number").notNull().unique(), // KG/INV/26-27/001
   invoiceType: text("invoice_type", {
     enum: ["TAX_INVOICE", "PROFORMA", "BILL_OF_SUPPLY", "REVISED_INVOICE"],
   }).notNull().default("TAX_INVOICE"),
   invoiceDate: text("invoice_date").notNull(),
-  dueDate: text("due_date"),
   taxableValue: real("taxable_value").notNull(),
   gstRate: real("gst_rate").notNull().default(18.0),
   cgstAmount: real("cgst_amount").notNull().default(0),
@@ -184,7 +178,19 @@ export const salesInvoices = sqliteTable("sales_invoices", {
   paymentStatus: text("payment_status", {
     enum: ["UNPAID", "PARTIAL", "PAID"],
   }).notNull().default("UNPAID"),
-  notes: text("notes"),
+  clientPoNumber: text("client_po_number"), // printed; defaults to the sales order's PO
+  buyerTin: text("buyer_tin"),
+  buyerName: text("buyer_name"),
+  buyerCompany: text("buyer_company"),
+  buyerPhone: text("buyer_phone"),
+  buyerEmail: text("buyer_email"),
+  buyerAddress: text("buyer_address"),
+  buyerGstin: text("buyer_gstin"),
+  shipToSame: integer("ship_to_same", { mode: "boolean" }).notNull().default(true),
+  shipToName: text("ship_to_name"),
+  shipToAddress: text("ship_to_address"),
+  termsAndConditions: text("terms_and_conditions"),
+  sellerSnapshot: text("seller_snapshot"), // JSON { company, bank } at issue time
   // Issued invoices are never deleted (GST record keeping) — they are cancelled.
   status: text("status", { enum: ["ACTIVE", "CANCELLED"] }).notNull().default("ACTIVE"),
   cancelledAt: text("cancelled_at"),
@@ -194,6 +200,7 @@ export const salesInvoices = sqliteTable("sales_invoices", {
   index("idx_invoices_client").on(t.clientId),
   index("idx_invoices_order").on(t.orderConfirmationId),
   index("idx_invoices_date").on(t.invoiceDate),
+  // One active tax invoice per sales order (partial index created in migration 011)
 ]);
 
 // 11. Invoice Payments
@@ -210,65 +217,6 @@ export const invoicePayments = sqliteTable("invoice_payments", {
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
 }, (t) => [
   index("idx_payments_invoice").on(t.invoiceId),
-]);
-
-// 12. Vendors
-export const vendors = sqliteTable("vendors", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  contactPerson: text("contact_person"),
-  phone: text("phone").notNull(),
-  email: text("email"),
-  gstin: text("gstin"),
-  category: text("category").notNull(), // Cement, Steel, Sand, Electrical, Plumbing, Labor, Machinery
-  bankDetails: text("bank_details"),
-  address: text("address"),
-  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
-
-// 13. Purchase Orders
-export const purchaseOrders = sqliteTable("purchase_orders", {
-  id: text("id").primaryKey(),
-  vendorId: text("vendor_id").notNull().references(() => vendors.id),
-  orderConfirmationId: text("order_confirmation_id").references(() => orderConfirmations.id),
-  poNumber: text("po_number").notNull().unique(), // KG-PO-2026-001
-  poDate: text("po_date").notNull(),
-  deliverySite: text("delivery_site").notNull(),
-  totalAmount: real("total_amount").notNull(),
-  status: text("status", {
-    enum: ["DRAFT", "ISSUED_TO_VENDOR", "COMPLETED", "CANCELLED"],
-  }).notNull().default("DRAFT"),
-  createdByUserId: text("created_by_user_id").references(() => users.id),
-  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
-
-// 14. Purchase Bills (Inward Supplies / Input Tax Credit)
-export const purchaseBills = sqliteTable("purchase_bills", {
-  id: text("id").primaryKey(),
-  vendorId: text("vendor_id").notNull().references(() => vendors.id),
-  purchaseOrderId: text("purchase_order_id").references(() => purchaseOrders.id),
-  orderConfirmationId: text("order_confirmation_id").references(() => orderConfirmations.id),
-  vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
-  billDate: text("bill_date").notNull(),
-  category: text("category").notNull(),
-  taxableValue: real("taxable_value").notNull(),
-  cgstAmount: real("cgst_amount").notNull().default(0),
-  sgstAmount: real("sgst_amount").notNull().default(0),
-  igstAmount: real("igst_amount").notNull().default(0),
-  totalBillAmount: real("total_bill_amount").notNull(),
-  itcEligibility: text("itc_eligibility", {
-    enum: ["ELIGIBLE", "INELIGIBLE", "BLOCKED"],
-  }).notNull().default("ELIGIBLE"),
-  paymentStatus: text("payment_status", {
-    enum: ["UNPAID", "PARTIAL", "PAID"],
-  }).notNull().default("UNPAID"),
-  verifiedByAccountant: integer("verified_by_accountant").notNull().default(0),
-  createdByUserId: text("created_by_user_id").references(() => users.id),
-  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-}, (t) => [
-  index("idx_bills_vendor").on(t.vendorId),
-  index("idx_bills_order").on(t.orderConfirmationId),
-  index("idx_bills_date").on(t.billDate),
 ]);
 
 // 16. Monthly GST Reconciliations
@@ -420,7 +368,7 @@ export const documentSequences = sqliteTable("document_sequences", {
 
 // 26. Attachments — ONE table for every file on every document (client PO, contract,
 //     drawings, site photos, vendor bills, payment proofs). Linked by entity type + id.
-export const ATTACHMENT_ENTITIES = ["CLIENT", "ENQUIRY", "QUOTATION", "ORDER", "INVOICE", "PURCHASE_BILL"] as const;
+export const ATTACHMENT_ENTITIES = ["CLIENT", "ENQUIRY", "QUOTATION", "ORDER", "INVOICE", "PAYMENT"] as const;
 export const ATTACHMENT_KINDS = ["CLIENT_PO", "CONTRACT", "DRAWING", "SITE_PHOTO", "BILL", "PAYMENT_PROOF", "OTHER"] as const;
 export const attachments = sqliteTable("attachments", {
   id: text("id").primaryKey(),
@@ -445,3 +393,18 @@ export const rateLimits = sqliteTable("rate_limits", {
   windowStart: integer("window_start").notNull(),
   count: integer("count").notNull().default(0),
 });
+
+// 28. Invoice item lines (what is billed on each tax invoice / proforma)
+export const invoiceItems = sqliteTable("invoice_items", {
+  id: text("id").primaryKey(),
+  invoiceId: text("invoice_id").notNull().references(() => salesInvoices.id, { onDelete: "cascade" }),
+  itemOrder: integer("item_order").notNull().default(0),
+  description: text("description").notNull(),
+  hsnSacCode: text("hsn_sac_code"),
+  unit: text("unit"),
+  quantity: real("quantity").notNull().default(1),
+  unitRate: real("unit_rate").notNull(),
+  amount: real("amount").notNull(),
+}, (t) => [
+  index("idx_invoice_items_invoice").on(t.invoiceId),
+]);

@@ -67,7 +67,7 @@ export const PATCH = handler<{ id: string }>({}, async ({ req, user, params }) =
     const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, params.id));
     if (!enq) throw notFound("Enquiry");
     if (action === "cancel") {
-      if (enq.status === "CONFIRMED") throw badRequest("This enquiry has a work order. Delete or complete the work order instead of cancelling.");
+      if (enq.status === "CONFIRMED") throw badRequest("This enquiry has a sales order. Delete or complete the sales order instead of cancelling.");
       await tx.update(enquiries).set({ status: "CANCELLED", updatedAt: nowIso() }).where(eq(enquiries.id, params.id));
       await tx.insert(followups).values({
         id: newId("fu"), enquiryId: params.id, entityType: "ENQUIRY", entityId: params.id, userId: user.id,

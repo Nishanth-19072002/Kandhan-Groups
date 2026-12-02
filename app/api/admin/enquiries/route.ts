@@ -26,7 +26,7 @@ export const GET = handler({}, async () => {
         companyName: clients.companyName,
         gstin: clients.gstin,
         billingAddress: clients.billingAddress,
-        // Latest quotation (number + revision) and the work order, for quick back-tracking
+        // Latest quotation (number + revision) and the sales order, for quick back-tracking
         quoteId: sql<string | null>`(SELECT q.id FROM quotations q WHERE q.enquiry_id = ${enquiries.id} ORDER BY q.created_at DESC LIMIT 1)`,
         quoteNumber: sql<string | null>`(SELECT q.quote_number FROM quotations q WHERE q.enquiry_id = ${enquiries.id} ORDER BY q.created_at DESC LIMIT 1)`,
         quoteRevision: sql<number | null>`(SELECT q.current_revision FROM quotations q WHERE q.enquiry_id = ${enquiries.id} ORDER BY q.created_at DESC LIMIT 1)`,

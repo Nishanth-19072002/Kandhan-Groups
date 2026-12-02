@@ -1,6 +1,6 @@
 "use client";
 
-export type EntityType = "CLIENT" | "ENQUIRY" | "QUOTATION" | "ORDER" | "INVOICE" | "PURCHASE_BILL";
+export type EntityType = "CLIENT" | "ENQUIRY" | "QUOTATION" | "ORDER" | "INVOICE" | "PAYMENT";
 export type AttachmentKind = "CLIENT_PO" | "CONTRACT" | "DRAWING" | "SITE_PHOTO" | "BILL" | "PAYMENT_PROOF" | "OTHER";
 
 export interface AttachmentItem {

@@ -6,7 +6,6 @@ import {
   quotations,
   orderConfirmations,
   salesInvoices,
-  purchaseBills,
   clients,
 } from "@/lib/db/schema";
 import { eq, desc, sql, and, ne } from "drizzle-orm";
@@ -15,7 +14,6 @@ import {
   Users,
   FileSpreadsheet,
   FileCheck2,
-  ShoppingCart,
   Calculator,
   Sparkles,
 } from "lucide-react";
@@ -29,32 +27,23 @@ export default async function AdminDashboardPage() {
 
   // Fetch all dashboard metrics concurrently to eliminate database waterfall latency
   const [
-    [enquiriesCount = { count: 0 }] = [{ count: 0 }],
-    [activeProjectsCount = { count: 0 }] = [{ count: 0 }],
-    [quotationsCount = { count: 0 }] = [{ count: 0 }],
-    [confirmedQuotesCount = { count: 0 }] = [{ count: 0 }],
-    [salesTotals = { totalSales: 0, outputGst: 0 }] = [{ totalSales: 0, outputGst: 0 }],
-    [purchaseTotals = { totalPurchases: 0, inputItc: 0 }] = [{ totalPurchases: 0, inputItc: 0 }],
-    recentEnquiries = [],
+    [enquiriesCount],
+    [activeProjectsCount],
+    [quotationsCount],
+    [confirmedQuotesCount],
+    [salesTotals],
+    recentEnquiries,
   ] = await Promise.all([
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(enquiries)
-      .catch(() => [{ count: 0 }]),
+    db.select({ count: sql<number>`count(*)` }).from(enquiries),
     db
       .select({ count: sql<number>`count(*)` })
       .from(orderConfirmations)
-      .where(eq(orderConfirmations.status, "ACTIVE"))
-      .catch(() => [{ count: 0 }]),
+      .where(eq(orderConfirmations.status, "ACTIVE")),
+    db.select({ count: sql<number>`count(*)` }).from(quotations),
     db
       .select({ count: sql<number>`count(*)` })
       .from(quotations)
-      .catch(() => [{ count: 0 }]),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(quotations)
-      .where(eq(quotations.status, "CONFIRMED"))
-      .catch(() => [{ count: 0 }]),
+      .where(eq(quotations.status, "CONFIRMED")),
     isFinanceUser
       ? db
           .select({
@@ -63,18 +52,7 @@ export default async function AdminDashboardPage() {
           })
           .from(salesInvoices)
           .where(and(ne(salesInvoices.invoiceType, "PROFORMA"), eq(salesInvoices.status, "ACTIVE")))
-          .catch(() => [{ totalSales: 0, outputGst: 0 }])
       : Promise.resolve([{ totalSales: 0, outputGst: 0 }]),
-    isFinanceUser
-      ? db
-          .select({
-            totalPurchases: sql<number>`coalesce(sum(${purchaseBills.totalBillAmount}), 0)`,
-            inputItc: sql<number>`coalesce(sum(${purchaseBills.cgstAmount} + ${purchaseBills.sgstAmount} + ${purchaseBills.igstAmount}), 0)`,
-          })
-          .from(purchaseBills)
-          .where(eq(purchaseBills.itcEligibility, "ELIGIBLE"))
-          .catch(() => [{ totalPurchases: 0, inputItc: 0 }])
-      : Promise.resolve([{ totalPurchases: 0, inputItc: 0 }]),
     db
       .select({
         id: enquiries.id,
@@ -88,11 +66,10 @@ export default async function AdminDashboardPage() {
       .from(enquiries)
       .innerJoin(clients, eq(enquiries.clientId, clients.id))
       .orderBy(desc(enquiries.createdAt))
-      .limit(5)
-      .catch(() => []),
+      .limit(5),
   ]);
 
-  const netGstLiability = Math.max(0, (salesTotals?.outputGst || 0) - (purchaseTotals?.inputItc || 0));
+  const netGstLiability = Math.round(salesTotals?.outputGst || 0);
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
@@ -109,7 +86,7 @@ export default async function AdminDashboardPage() {
             </h1>
             <p className="text-slate-300 text-xs md:text-sm mt-1 max-w-xl">
               Civil Construction, Industrial Infrastructure & PMC Suite. Manage itemized quotations,
-              track active site work orders, verify supplier bills, and monitor GST reconciliation.
+              track active site sales orders, verify supplier bills, and monitor GST reconciliation.
             </p>
           </div>
 
@@ -176,7 +153,7 @@ export default async function AdminDashboardPage() {
           </Link>
         </div>
 
-        {/* Work Orders Card */}
+        {/* Sales Orders Card */}
         <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Active Projects</span>
@@ -188,13 +165,13 @@ export default async function AdminDashboardPage() {
             <div className="text-3xl font-black text-slate-900">
               {activeProjectsCount?.count || 0}
             </div>
-            <p className="text-xs text-slate-500 mt-1">Work orders under active site work</p>
+            <p className="text-xs text-slate-500 mt-1">Sales orders under active site work</p>
           </div>
           <Link
             href="/admin/orders"
             className="mt-4 text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
           >
-            Work Orders 
+            Sales Orders 
           </Link>
         </div>
 
@@ -203,7 +180,7 @@ export default async function AdminDashboardPage() {
           <div className="p-5 rounded-2xl bg-white border border-amber-200 shadow-sm flex flex-col justify-between">
             <div className="flex items-center justify-between text-slate-500">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-700">
-                GST Net Liability
+                Output GST
               </span>
               <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
                 <Calculator className="w-4 h-4" />
@@ -214,8 +191,7 @@ export default async function AdminDashboardPage() {
                 ₹{netGstLiability.toLocaleString("en-IN")}
               </div>
               <p className="text-[11px] text-slate-500 mt-1">
-                Output: ₹{Math.round(salesTotals.outputGst).toLocaleString("en-IN")} | ITC: ₹
-                {Math.round(purchaseTotals.inputItc).toLocaleString("en-IN")}
+                On all active tax invoices
               </p>
             </div>
             <Link
@@ -225,26 +201,7 @@ export default async function AdminDashboardPage() {
               GST Filing Dashboard 
             </Link>
           </div>
-        ) : (
-          <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Site Purchases</span>
-              <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
-                <ShoppingCart className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <div className="text-sm font-bold text-slate-900">Material Bills</div>
-              <p className="text-xs text-slate-500 mt-1">Upload supplier receipts on-site</p>
-            </div>
-            <Link
-              href="/admin/purchases"
-              className="mt-4 text-xs font-bold text-purple-600 hover:text-purple-700 flex items-center gap-1"
-            >
-              Upload Material Bill 
-            </Link>
-          </div>
-        )}
+        ) : null}
       </div>
 
       {/* Quick Action Hub */}
@@ -252,7 +209,7 @@ export default async function AdminDashboardPage() {
         <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
           Quick Operational Shortcuts
         </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <Link
             href="/admin/clients"
             className="p-4 rounded-xl bg-white hover:bg-amber-50/50 border border-slate-200 hover:border-amber-200 shadow-xs transition flex flex-col items-center text-center group"
@@ -286,7 +243,7 @@ export default async function AdminDashboardPage() {
           >
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition flex items-center justify-center mb-2 font-bold shadow-xs">
             </div>
-            <span className="text-xs font-bold text-slate-800">Work Orders</span>
+            <span className="text-xs font-bold text-slate-800">Sales Orders</span>
           </Link>
 
           {isFinanceUser && (
@@ -299,15 +256,6 @@ export default async function AdminDashboardPage() {
               <span className="text-xs font-bold text-slate-800">Tax Invoices</span>
             </Link>
           )}
-
-          <Link
-            href="/admin/purchases"
-            className="p-4 rounded-xl bg-white hover:bg-purple-50/50 border border-slate-200 hover:border-purple-200 shadow-xs transition flex flex-col items-center text-center group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 group-hover:bg-purple-600 group-hover:text-white transition flex items-center justify-center mb-2 font-bold shadow-xs">
-            </div>
-            <span className="text-xs font-bold text-slate-800">Site Bill Upload</span>
-          </Link>
 
           {isFinanceUser && (
             <Link

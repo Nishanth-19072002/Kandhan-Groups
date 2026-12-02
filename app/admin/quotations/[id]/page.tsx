@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import QuoteDocument from "@/components/admin/quotes/QuoteDocument";
 import ConfirmQuoteDialog from "@/components/admin/quotes/ConfirmQuoteDialog";
 import { useQuote } from "@/components/admin/quotes/useQuote";
+import { printInPlace } from "@/components/admin/printInPlace";
 import { inr, quoteLabel } from "@/lib/format";
 
 const STATUS: Record<string, string> = {
@@ -34,6 +35,18 @@ function QuotationView({ id }: { id: string }) {
   const [revision, setRevision] = useState<number | null>(initialRev !== null && initialRev !== "" ? Number(initialRev) : null);
   const { data, error, loading, reload } = useQuote(id, revision);
   const [confirming, setConfirming] = useState(false);
+  const [printing, setPrinting] = useState(false);
+
+  async function printQuote() {
+    setPrinting(true);
+    try {
+      await printInPlace(`/print/quotation/${id}${revision !== null ? `?revision=${revision}` : ""}`);
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setPrinting(false);
+    }
+  }
 
   if (error) return <div className="p-8 text-sm text-rose-700">{error}</div>;
   if (loading && !data) return <div className="p-8 text-sm text-slate-500">Loading quotation…</div>;
@@ -71,13 +84,13 @@ function QuotationView({ id }: { id: string }) {
               {data.client.companyName || data.client.clientName} <span className="font-mono text-xs text-slate-500">{data.client.clientCode}</span>
             </span>
             {data.enquiryNumber && <span className="font-mono text-xs">Enquiry {data.enquiryNumber}</span>}
-            {data.orderNumber && <span className="font-mono text-xs font-bold text-emerald-700">Work order {data.orderNumber}</span>}
+            {data.orderNumber && <span className="font-mono text-xs font-bold text-emerald-700">Sales order {data.orderNumber}</span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <a href={`/print/quotation/${id}${revision !== null ? `?revision=${revision}` : ""}`} target="_blank" rel="noopener" className={btn}>
-            Print / Save PDF
-          </a>
+          <button type="button" onClick={printQuote} disabled={printing} className={btn}>
+            {printing ? "Preparing…" : "Print / Save PDF"}
+          </button>
           <button type="button" onClick={shareWhatsApp} className={btn}>
             Send on WhatsApp
           </button>
@@ -94,18 +107,21 @@ function QuotationView({ id }: { id: string }) {
               <button type="button" onClick={() => router.push(`/admin/quotations/${id}/revise`)} className={btn}>
                 Make revision {quoteLabel("", data.currentRevision + 1).replace(/^-/, "")}
               </button>
-              <button type="button" onClick={() => setConfirming(true)} className="whitespace-nowrap px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white">
-                Confirm quotation
-              </button>
             </>
+          )}
+          {/* Any version the client accepted can be confirmed — not only the latest */}
+          {!confirmed && (
+            <button type="button" onClick={() => setConfirming(true)} className="whitespace-nowrap px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white">
+              {isCurrent ? "Confirm quotation" : `Confirm this version (${data.revision === 0 ? "original" : `R${data.revision}`})`}
+            </button>
           )}
           {confirmed && data.orderId && (
             <>
-              <Link href={`/admin/invoices?orderId=${data.orderId}&type=PROFORMA`} className={btn}>
-                Raise proforma
+              <Link href={`/admin/orders/${data.orderId}`} className={btn}>
+                View sales order {data.orderNumber}
               </Link>
-              <Link href={`/admin/invoices?orderId=${data.orderId}&type=TAX_INVOICE`} className={btn}>
-                Raise tax invoice
+              <Link href={`/admin/invoices/new?orderId=${data.orderId}`} className={btn}>
+                Raise invoice
               </Link>
             </>
           )}
@@ -176,7 +192,7 @@ function QuotationView({ id }: { id: string }) {
 
       {confirming && (
         <ConfirmQuoteDialog
-          quote={{ id, quoteNumber: data.quoteNumber, currentRevision: data.currentRevision, grandTotal: data.totals.grandTotal, clientName: data.client.clientName, enquiryNumber: data.enquiryNumber }}
+          quote={{ id, quoteNumber: data.quoteNumber, revision: data.revision, grandTotal: data.totals.grandTotal, clientName: data.client.clientName, enquiryNumber: data.enquiryNumber }}
           onClose={() => {
             setConfirming(false);
             reload();

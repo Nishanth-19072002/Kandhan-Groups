@@ -53,6 +53,11 @@ export function toErrorResponse(err: unknown) {
       { status: 400 }
     );
   }
+  // Database rule hit by two saves at the same moment (e.g. a second invoice for one sales order)
+  const msg = String((err as { message?: string; cause?: { message?: string } })?.cause?.message || (err as Error)?.message || "");
+  if (msg.includes("UNIQUE constraint failed: sales_invoices.order_confirmation_id")) {
+    return NextResponse.json({ error: "This sales order is already invoiced. Open that invoice instead." }, { status: 409 });
+  }
   console.error("[api] Unexpected error:", err);
   return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
 }

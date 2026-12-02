@@ -1,5 +1,5 @@
 import { db } from "./index";
-import { users, companySettings, vendors } from "./schema";
+import { users, companySettings } from "./schema";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 
@@ -61,44 +61,6 @@ async function seed() {
       },
     ]);
     console.log("✓ Default RBAC users seeded (SUPER_ADMIN, SITE_ENGINEER, ACCOUNTANT)");
-  }
-
-  // 3. Default Material Suppliers / Vendors
-  const existingVendors = await db.select().from(vendors);
-  if (existingVendors.length === 0) {
-    await db.insert(vendors).values([
-      {
-        id: "ven_01",
-        name: "Ultratech Cement Agency",
-        contactPerson: "R. Suresh",
-        phone: "+91 98401 23456",
-        email: "suresh.cement@gmail.com",
-        gstin: "33ABCDE1234F1Z1",
-        category: "Cement & Aggregates",
-        address: "Industrial Estate, SIPCOT",
-      },
-      {
-        id: "ven_02",
-        name: "TMT Steel Suppliers",
-        contactPerson: "K. Mohan",
-        phone: "+91 98402 34567",
-        email: "tmt.steel@gmail.com",
-        gstin: "33FGHIJ5678K1Z2",
-        category: "Structural & Reinforcement Steel",
-        address: "Ring Road bypass",
-      },
-      {
-        id: "ven_03",
-        name: "Supreme Electrical & Hardware",
-        contactPerson: "M. Dinesh",
-        phone: "+91 98403 45678",
-        email: "supreme.hardware@gmail.com",
-        gstin: "33KLMNO9012P1Z3",
-        category: "Electrical & Plumbing",
-        address: "Commercial Bazaar",
-      },
-    ]);
-    console.log("✓ Sample verified vendors seeded");
   }
 
   console.log("🎉 Database seed completed successfully!");

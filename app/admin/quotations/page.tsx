@@ -60,7 +60,7 @@ function QuotationsInner() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("ALL");
-  const [confirming, setConfirming] = useState<QuoteRow | null>(null);
+  const [confirming, setConfirming] = useState<VersionRow | null>(null);
 
   // Old links (?enquiryId= / ?quoteId=) go to the new pages
   useEffect(() => {
@@ -118,7 +118,7 @@ function QuotationsInner() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Quotations</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Every version is listed: the first is just the number, then R1, R2… Only the latest version can be edited or confirmed.</p>
+          <p className="text-sm text-slate-500 mt-0.5">Every version is listed: the first is just the number, then R1, R2… Only the latest can be edited; any version the client accepts can be confirmed.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={load} className="whitespace-nowrap px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm">
@@ -135,7 +135,7 @@ function QuotationsInner() {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search quotation, enquiry, work order, client…"
+          placeholder="Search quotation, enquiry, sales order, client…"
           className="w-full md:max-w-md px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-sm focus:outline-none focus:border-amber-500"
         />
         <div className="flex gap-1.5 overflow-x-auto">
@@ -212,11 +212,11 @@ function QuotationsInner() {
                         <RowMenu
                           items={[
                             { label: "View / print", href },
+                            { label: "View sales order", href: `/admin/orders/${q.orderId}`, hidden: !confirmed || !q.orderId },
                             { label: "Edit", href: `/admin/quotations/${q.id}/edit`, hidden: confirmed || !v.isCurrent },
                             { label: `Make revision R${q.currentRevision + 1}`, href: `/admin/quotations/${q.id}/revise`, hidden: confirmed || !v.isCurrent },
-                            { label: "Confirm quotation", onClick: () => setConfirming(q), hidden: confirmed || !v.isCurrent },
-                            { label: "Raise proforma", href: `/admin/invoices?orderId=${q.orderId}&type=PROFORMA`, hidden: !confirmed || !q.orderId || !v.isCurrent },
-                            { label: "Raise tax invoice", href: `/admin/invoices?orderId=${q.orderId}&type=TAX_INVOICE`, hidden: !confirmed || !q.orderId || !v.isCurrent },
+                            { label: v.isCurrent ? "Confirm quotation" : "Confirm this version", onClick: () => setConfirming(v), hidden: confirmed },
+                            { label: "Raise invoice", href: `/admin/invoices/new?orderId=${q.orderId}`, hidden: !confirmed || !q.orderId || !v.isCurrent },
                             { label: "View full details", href: `/admin/file?type=QUOTATION&id=${q.id}`, separator: true },
                             { label: "Delete quotation", onClick: () => remove(q), danger: true, hidden: confirmed || !v.isCurrent },
                           ]}
@@ -234,12 +234,12 @@ function QuotationsInner() {
       {confirming && (
         <ConfirmQuoteDialog
           quote={{
-            id: confirming.id,
-            quoteNumber: confirming.quoteNumber,
-            currentRevision: confirming.currentRevision,
-            grandTotal: confirming.grandTotal,
-            clientName: confirming.clientName,
-            enquiryNumber: confirming.enquiryNumber,
+            id: confirming.quote.id,
+            quoteNumber: confirming.quote.quoteNumber,
+            revision: confirming.revision,
+            grandTotal: confirming.amount,
+            clientName: confirming.quote.clientName,
+            enquiryNumber: confirming.quote.enquiryNumber,
           }}
           onClose={() => {
             setConfirming(null);

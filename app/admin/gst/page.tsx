@@ -7,7 +7,6 @@ import {
   Download,
   Calendar,
   Receipt,
-  ShoppingCart,
   Sliders,
 } from "lucide-react";
 
@@ -18,7 +17,7 @@ export default function GstReconciliationPage() {
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"summary" | "sales" | "purchases">("summary");
+  const [activeTab, setActiveTab] = useState<"summary" | "sales">("summary");
 
   // Adjustments Drawer
   const [adjDrawerOpen, setAdjDrawerOpen] = useState(false);
@@ -97,7 +96,7 @@ export default function GstReconciliationPage() {
             Monthly GST Filing & Reconciliation Engine
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Auto-reconciles Output GST (Sales) vs. Input Tax Credit (Purchases), flags Nil return months, and exports 1-click Chartered Accountant packets.
+            Output GST from your tax invoices each month, Nil-month detection, and a 1-click packet for your CA.
           </p>
         </div>
 
@@ -156,7 +155,7 @@ export default function GstReconciliationPage() {
                     NIL Return Month Detected ({monthNames[selectedMonth - 1]} {selectedYear})
                   </div>
                   <div className="text-emerald-700 text-[11px]">
-                    No outward sales invoices or inward material purchases recorded this month. Ready for instant Nil filing on GST Portal.
+                    No sales invoices recorded this month. Ready for instant Nil filing on GST Portal.
                   </div>
                 </div>
               </div>
@@ -170,8 +169,8 @@ export default function GstReconciliationPage() {
             </div>
           )}
 
-          {/* 3 Core Metric Cards: Output Tax, Input Credit, Net Liability */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Output tax and net liability */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* 1. Outward Tax (Sales) */}
             <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-col justify-between">
               <div className="flex items-center justify-between text-slate-500 text-xs">
@@ -192,27 +191,7 @@ export default function GstReconciliationPage() {
               </div>
             </div>
 
-            {/* 2. Inward ITC (Purchases) */}
-            <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-500 text-xs">
-                <span className="font-bold uppercase tracking-wider text-purple-800">Input Tax Credit (ITC GSTR-3B)</span>
-                <ShoppingCart className="w-4 h-4 text-purple-600" />
-              </div>
-              <div className="my-3">
-                <div className="text-2xl font-black text-purple-700">
-                  ₹{inr(data.summary.totalInput)}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  Material Purchases: ₹{inr(data.summary.totalInwardTaxable)}
-                </div>
-              </div>
-              <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600 flex justify-between font-medium">
-                <span>Eligible CGST: ₹{inr(data.summary.inputEligibleCgst)}</span>
-                <span>Eligible SGST: ₹{inr(data.summary.inputEligibleSgst)}</span>
-              </div>
-            </div>
-
-            {/* 3. Net Tax Liability */}
+            {/* Net Tax Liability */}
             <div className="p-5 rounded-2xl bg-[#0B192C] border border-amber-500/50 flex flex-col justify-between shadow-md">
               <div className="flex items-center justify-between text-xs text-amber-400">
                 <span className="font-bold uppercase tracking-wider">Net GST Tax Liability</span>
@@ -222,11 +201,6 @@ export default function GstReconciliationPage() {
                 <div className="text-3xl font-black text-amber-400">
                   ₹{inr(data.summary.totalNetPayable)}
                 </div>
-                {data.summary.itcCarriedForward > 0 && (
-                  <div className="text-[11px] text-emerald-300 font-semibold mt-1">
-                    ITC Credit Carried Forward: ₹{inr(data.summary.itcCarriedForward)}
-                  </div>
-                )}
                 {data.summary.totalNetPayable > 0 && (
                   <div className="text-[11px] text-slate-300 mt-1">
                     Net CGST: ₹{inr(data.summary.netPayableCgst)} | Net SGST: ₹{inr(data.summary.netPayableSgst)}
@@ -266,16 +240,6 @@ export default function GstReconciliationPage() {
             >
               Sales GSTR-1 ({data.sales.length})
             </button>
-            <button suppressHydrationWarning
-              onClick={() => setActiveTab("purchases")}
-              className={`flex-1 py-2 rounded-xl text-xs font-semibold transition ${
-                activeTab === "purchases"
-                  ? "bg-amber-500 text-slate-950 font-bold shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-              }`}
-            >
-              Purchases ITC ({data.purchases.length})
-            </button>
           </div>
 
           {/* Tab Content: Filing Breakdown */}
@@ -288,7 +252,6 @@ export default function GstReconciliationPage() {
                     <tr>
                       <th className="py-3 px-4 font-bold">Tax Head</th>
                       <th className="py-3 px-4 font-bold text-right">Output GST (Sales)</th>
-                      <th className="py-3 px-4 font-bold text-right">Eligible ITC (Purchases)</th>
                       <th className="py-3 px-4 font-bold text-right">Manual Adjustments</th>
                       <th className="py-3 px-4 font-bold text-right text-amber-400">Net Tax Payable (₹)</th>
                     </tr>
@@ -297,28 +260,24 @@ export default function GstReconciliationPage() {
                     <tr>
                       <td className="py-3 px-4 font-sans font-semibold text-slate-800">Central Tax (CGST)</td>
                       <td className="py-3 px-4 text-right">₹{inr(data.summary.outputCgst)}</td>
-                      <td className="py-3 px-4 text-right text-purple-400">₹{inr(data.summary.inputEligibleCgst)}</td>
                       <td className="py-3 px-4 text-right text-slate-400">₹{inr(data.summary.adjCgst)}</td>
                       <td className="py-3 px-4 text-right font-bold text-amber-400">₹{inr(data.summary.netPayableCgst)}</td>
                     </tr>
                     <tr>
                       <td className="py-3 px-4 font-sans font-semibold text-slate-800">State / UT Tax (SGST)</td>
                       <td className="py-3 px-4 text-right">₹{inr(data.summary.outputSgst)}</td>
-                      <td className="py-3 px-4 text-right text-purple-400">₹{inr(data.summary.inputEligibleSgst)}</td>
                       <td className="py-3 px-4 text-right text-slate-400">₹{inr(data.summary.adjSgst)}</td>
                       <td className="py-3 px-4 text-right font-bold text-amber-400">₹{inr(data.summary.netPayableSgst)}</td>
                     </tr>
                     <tr>
                       <td className="py-3 px-4 font-sans font-semibold text-slate-800">Integrated Tax (IGST)</td>
                       <td className="py-3 px-4 text-right">₹{inr(data.summary.outputIgst)}</td>
-                      <td className="py-3 px-4 text-right text-purple-400">₹{inr(data.summary.inputEligibleIgst)}</td>
                       <td className="py-3 px-4 text-right text-slate-400">₹{inr(data.summary.adjIgst)}</td>
                       <td className="py-3 px-4 text-right font-bold text-amber-400">₹{inr(data.summary.netPayableIgst)}</td>
                     </tr>
                     <tr className="bg-[#0B192C] font-bold border-t-2 border-slate-900 text-white">
                       <td className="py-3.5 px-4 font-sans text-sm text-white">TOTALS:</td>
                       <td className="py-3.5 px-4 text-right text-white">₹{inr(data.summary.totalOutput)}</td>
-                      <td className="py-3.5 px-4 text-right text-purple-300">₹{inr(data.summary.totalInput)}</td>
                       <td className="py-3.5 px-4 text-right text-slate-300">₹{inr(data.summary.adjCgst + data.summary.adjSgst + data.summary.adjIgst)}</td>
                       <td className="py-3.5 px-4 text-right text-sm text-amber-400 font-black">₹{inr(data.summary.totalNetPayable)}</td>
                     </tr>
@@ -351,7 +310,7 @@ export default function GstReconciliationPage() {
                     <tbody className="divide-y divide-slate-100">
                       {data.sales.map((s: any) => (
                         <tr key={s.id} className="hover:bg-slate-50">
-                          <td className="py-3 px-3 font-mono font-bold text-cyan-700">{s.invoiceNumber}</td>
+                          <td className="py-3 px-3 font-mono font-bold"><a href={`/admin/invoices/${s.id}`} className="text-cyan-700 hover:underline">{s.invoiceNumber}</a></td>
                           <td className="py-3 px-3 text-slate-600">{s.invoiceDate}</td>
                           <td className="py-3 px-3 text-slate-900 font-bold">{s.clientName}</td>
                           <td className="py-3 px-3 font-mono text-[11px] text-slate-600">{s.clientGstin || "Unregistered (B2C)"}</td>
@@ -367,44 +326,6 @@ export default function GstReconciliationPage() {
             </div>
           )}
 
-          {/* Tab Content: Purchases ITC */}
-          {activeTab === "purchases" && (
-            <div className="bg-white border border-slate-200 shadow-xs rounded-2xl p-6">
-              <h2 className="text-base font-extrabold text-slate-900 mb-4">Inward Supplies & Input Tax Credit (ITC)</h2>
-              {data.purchases.length === 0 ? (
-                <div className="text-center py-12 text-slate-500 text-xs">No purchase bills uploaded for this month.</div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[700px] text-left text-xs">
-                    <thead className="border-b border-slate-200 text-slate-600 uppercase tracking-wider font-bold text-[10px] bg-slate-50/80">
-                      <tr>
-                        <th className="py-3 px-3 font-bold">Supplier Name</th>
-                        <th className="py-3 px-3 font-bold">Supplier GSTIN</th>
-                        <th className="py-3 px-3 font-bold">Bill No & Date</th>
-                        <th className="py-3 px-3 font-bold">Material</th>
-                        <th className="py-3 px-3 font-bold text-right">Taxable (₹)</th>
-                        <th className="py-3 px-3 font-bold text-right">Eligible ITC (₹)</th>
-                        <th className="py-3 px-3 font-bold text-right">Total Bill (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {data.purchases.map((p: any) => (
-                        <tr key={p.id} className="hover:bg-slate-50">
-                          <td className="py-3 px-3 font-extrabold text-slate-900">{p.vendorName}</td>
-                          <td className="py-3 px-3 font-mono text-[11px] text-emerald-800 font-semibold">{p.vendorGstin || "Unregistered"}</td>
-                          <td className="py-3 px-3 text-slate-600 font-mono">#{p.vendorInvoiceNumber} • {p.billDate}</td>
-                          <td className="py-3 px-3 text-slate-700">{p.category}</td>
-                          <td className="py-3 px-3 text-right text-slate-700">₹{p.taxableValue.toLocaleString("en-IN")}</td>
-                          <td className="py-3 px-3 text-right font-bold text-purple-700">₹{inr(p.cgstAmount + p.sgstAmount + p.igstAmount)}</td>
-                          <td className="py-3 px-3 text-right font-extrabold text-slate-900">₹{p.totalBillAmount.toLocaleString("en-IN")}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
         </div>
       )}
 

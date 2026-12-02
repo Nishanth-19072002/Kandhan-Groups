@@ -15,9 +15,9 @@ import {
   Paperclip,
   Phone,
   Receipt,
-  ShoppingCart,
 } from "lucide-react";
 import AttachmentsPanel from "@/components/admin/AttachmentsPanel";
+import FileViewer from "@/components/admin/FileViewer";
 import { KIND_LABELS, type AttachmentItem, type AttachmentKind, type EntityType } from "@/lib/client/uploadAttachment";
 import { inr, quoteLabel } from "@/lib/format";
 
@@ -84,6 +84,7 @@ function ProjectFile() {
   const [fileTarget, setFileTarget] = useState<string>("");
   const [fu, setFu] = useState({ target: "", notes: "", nextReminderDate: "" });
   const [savingFu, setSavingFu] = useState(false);
+  const [viewing, setViewing] = useState<AttachmentItem | null>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -104,7 +105,7 @@ function ProjectFile() {
       { key: `ENQUIRY:${data.enquiry.id}`, entityType: "ENQUIRY", entityId: data.enquiry.id, label: `Enquiry ${data.enquiry.enquiryNumber || ""}`, kinds: ["DRAWING", "SITE_PHOTO", "OTHER"] },
     ];
     for (const q of data.quotations) list.push({ key: `QUOTATION:${q.id}`, entityType: "QUOTATION", entityId: q.id, label: `Quotation ${q.quoteNumber}`, kinds: ["DRAWING", "OTHER"] });
-    for (const o of data.orders) list.push({ key: `ORDER:${o.id}`, entityType: "ORDER", entityId: o.id, label: `Work order ${o.orderNumber}`, kinds: ["CLIENT_PO", "CONTRACT", "DRAWING", "SITE_PHOTO", "OTHER"] });
+    for (const o of data.orders) list.push({ key: `ORDER:${o.id}`, entityType: "ORDER", entityId: o.id, label: `Sales order ${o.orderNumber}`, kinds: ["CLIENT_PO", "CONTRACT", "DRAWING", "SITE_PHOTO", "OTHER"] });
     for (const i of data.invoices) list.push({ key: `INVOICE:${i.id}`, entityType: "INVOICE", entityId: i.id, label: `Invoice ${i.invoiceNumber}`, kinds: ["PAYMENT_PROOF", "OTHER"] });
     list.push({ key: `CLIENT:${data.client.id}`, entityType: "CLIENT", entityId: data.client.id, label: `Client ${data.client.name}`, kinds: ["OTHER"] });
     return list;
@@ -112,7 +113,7 @@ function ProjectFile() {
 
   useEffect(() => {
     if (!docs.length) return;
-    // Default the file picker to the most advanced document (WO > quote > enquiry)
+    // Default the file picker to the most advanced document (sales order > quote > enquiry)
     const order = docs.find((d) => d.entityType === "ORDER");
     setFileTarget((t) => t || (order || docs[0]).key);
     setFu((f) => (f.target ? f : { ...f, target: (order || docs[0]).key }));
@@ -149,7 +150,7 @@ function ProjectFile() {
       </div>
     );
 
-  const { client, enquiry, quotations, orders, invoices, purchaseBills, followups, attachments, audit, summary, canSeeFinance } = data;
+  const { client, enquiry, quotations, orders, invoices, followups, attachments, audit, summary, canSeeFinance } = data;
   const activeDoc = docs.find((d) => d.key === fileTarget) || docs[0];
   const filesFor = (t: string, i: string) => attachments.filter((a: AttachmentItem) => a.entityType === t && a.entityId === i);
   const order = orders[0];
@@ -157,7 +158,7 @@ function ProjectFile() {
   const chain = [
     { label: enquiry.enquiryNumber || "Enquiry", done: true },
     { label: quotations.length ? `${quotations.length} quotation${quotations.length > 1 ? "s" : ""}` : "Quotation", done: quotations.length > 0 },
-    { label: order ? order.orderNumber : "Work order", done: !!order },
+    { label: order ? order.orderNumber : "Sales order", done: !!order },
     { label: order && filesFor("ORDER", order.id).some((a: AttachmentItem) => a.kind === "CLIENT_PO") ? "Client PO ✓" : "Client PO", done: !!order && filesFor("ORDER", order.id).some((a: AttachmentItem) => a.kind === "CLIENT_PO") },
     ...(canSeeFinance ? [{ label: invoices.length ? `${invoices.length} invoice${invoices.length > 1 ? "s" : ""}` : "Invoice", done: invoices.length > 0 }] : []),
     ...(canSeeFinance ? [{ label: summary.outstanding <= 0 && invoices.length ? "Paid" : "Payment", done: invoices.length > 0 && summary.outstanding <= 0 }] : []),
@@ -199,13 +200,10 @@ function ProjectFile() {
               </Link>
             )}
             {order && canSeeFinance && (
-              <Link href={`/admin/invoices?orderId=${order.id}&type=TAX_INVOICE`} className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">
+              <Link href={`/admin/invoices/new?orderId=${order.id}&type=TAX_INVOICE`} className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">
                 + Invoice
               </Link>
             )}
-            <Link href={`/admin/purchases`} className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold">
-              + Site bill
-            </Link>
           </div>
         </div>
 
@@ -234,8 +232,6 @@ function ProjectFile() {
                 ["Left to invoice", summary.yetToInvoice],
               ]
             : []),
-          ["Site purchases", summary.purchaseCost],
-          ...(canSeeFinance ? [["Gross margin (ex-GST)", summary.grossMarginExGst]] : []),
         ].map(([label, v]) => (
           <div key={label as string} className="bg-white border border-slate-200 rounded-xl px-3 py-2.5">
             <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500">{label}</div>
@@ -293,10 +289,10 @@ function ProjectFile() {
             )}
           </Section>
 
-          {/* Work order */}
-          <Section icon={FileCheck2} title="Work order" count={orders.length}>
+          {/* Sales order */}
+          <Section icon={FileCheck2} title="Sales order" count={orders.length}>
             {orders.length === 0 ? (
-              <p className="text-xs text-slate-400">Not confirmed yet. Confirm a quotation to issue the work order.</p>
+              <p className="text-xs text-slate-400">Not confirmed yet. Confirm a quotation to issue the sales order.</p>
             ) : (
               orders.map((o: any) => {
                 const po = filesFor("ORDER", o.id).filter((a: AttachmentItem) => a.kind === "CLIENT_PO");
@@ -307,18 +303,17 @@ function ProjectFile() {
                         <span className="font-mono font-bold text-emerald-700">{o.orderNumber}</span>
                         <Pill s={o.status} />
                       </div>
-                      <div className="text-slate-600">Start {fmtDate(o.startDate)} · Target {fmtDate(o.expectedCompletionDate)}</div>
-                      <div className="text-slate-600">Engineer: {o.engineerName || "—"}</div>
-                      <div className="text-slate-900 font-extrabold">₹{inr(o.agreedContractValue)} <span className="text-slate-500 font-normal">· advance ₹{inr(o.advanceAgreed)}</span></div>
+                      <div className="text-slate-600">Confirmed on {fmtDate(o.confirmedOn)}</div>
+                      <div className="text-slate-900 font-extrabold">₹{inr(o.orderValue)} <span className="text-slate-500 font-normal">incl. GST</span></div>
                     </div>
                     <div className="space-y-1">
                       <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500">Client PO</div>
                       <div className="text-slate-800">Ref: {o.clientPoReference || "—"}</div>
                       {po.length ? (
                         po.map((a: AttachmentItem) => (
-                          <a key={a.id} href={a.fileUrl} target="_blank" rel="noopener" className="flex items-center gap-1 text-cyan-700 hover:text-cyan-900 font-semibold">
-                             {a.fileName}
-                          </a>
+                          <button key={a.id} type="button" onClick={() => setViewing(a)} className="block text-left text-cyan-700 hover:text-cyan-900 font-semibold">
+                            {a.fileName}
+                          </button>
                         ))
                       ) : (
                         <button type="button" onClick={() => setFileTarget(`ORDER:${o.id}`)} className="text-amber-700 font-semibold hover:text-amber-900">
@@ -381,27 +376,6 @@ function ProjectFile() {
             </Section>
           )}
 
-          {/* Purchases */}
-          <Section icon={ShoppingCart} title="Site purchases" count={purchaseBills.length}>
-            {purchaseBills.length === 0 ? (
-              <p className="text-xs text-slate-400">No vendor bills linked to this work order.</p>
-            ) : (
-              <table className="w-full text-[11px]">
-                <tbody>
-                  {purchaseBills.map((b: any) => (
-                    <tr key={b.id} className="border-t border-slate-100 first:border-0">
-                      <td className="py-1.5 font-semibold text-slate-900">{b.vendorName}</td>
-                      <td className="font-mono text-slate-600">{b.vendorInvoiceNumber}</td>
-                      <td className="text-slate-600">{b.category}</td>
-                      <td className="text-slate-500">{fmtDate(b.billDate)}</td>
-                      <td className="text-right font-semibold">₹{inr(b.totalBillAmount)}</td>
-                      <td className="text-right">{filesFor("PURCHASE_BILL", b.id).length ? <Paperclip className="w-3 h-3 inline text-cyan-700" /> : null}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Section>
         </div>
 
         {/* Right column */}
@@ -518,6 +492,7 @@ function ProjectFile() {
       <p className="text-[10px] text-slate-400 text-center pb-4">
         Files are stored privately; links open only for signed-in staff. Document kinds: {Object.values(KIND_LABELS).join(" · ")}
       </p>
+      <FileViewer file={viewing} onClose={() => setViewing(null)} />
     </div>
   );
 }

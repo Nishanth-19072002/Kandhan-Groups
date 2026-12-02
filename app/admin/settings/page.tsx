@@ -368,7 +368,7 @@ export default function SettingsPage() {
               Standard Terms, Conditions & Payment Milestones
             </h2>
             <p className="text-xs text-slate-500">
-              Default terms and payment conditions automatically loaded on new Quotations, Work Orders, and Contracts.
+              Default terms and payment conditions automatically loaded on new Quotations, Sales Orders, and Contracts.
             </p>
 
             <textarea

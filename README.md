@@ -115,9 +115,13 @@ npm run db:migrate:prod:post   # production — AFTER the new code is live ("con
 
 ## Deploying a release
 
-1. `npm run db:migrate:prod`
-2. Deploy (push to `main` / Vercel)
-3. `npm run db:migrate:prod:post`
+Pushing to `main` deploys to production. **The Vercel build runs pending database migrations automatically** (`npm run build` = `node scripts/migrate.mjs --ci && next build`):
+- only on **production** deploys (preview/branch deploys and local builds skip it);
+- only steps not yet applied run, so normal deploys add ~1 second;
+- if a migration fails, the build fails and the current live site keeps running.
+
+Clean-up ("post-deploy") steps are never run automatically — when a release has one, run `npm run db:migrate:prod:post` after the deploy is live.
+Before a release with a big migration, download a backup first (Admin → Laptop DB Backup).
 
 ## Backups
 **Admin → Laptop DB Backup**: a restorable `.sql` dump of the live database (open with DB Browser for SQLite → *Import → Database from SQL file*) and a JSON export of every table. Uploaded files stay in Vercel Blob (listed in the `attachments` table).

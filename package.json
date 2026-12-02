@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/migrate.mjs --ci && next build",
     "start": "next start",
     "lint": "next lint",
     "db:seed": "npx tsx lib/db/seed.ts",

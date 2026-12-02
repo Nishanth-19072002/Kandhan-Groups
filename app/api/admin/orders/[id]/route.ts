@@ -5,10 +5,10 @@ import { db } from "@/lib/db";
 import {
   orderConfirmations,
   salesInvoices,
-  purchaseBills,
   clients,
   quotations,
   quotationItems,
+  quotationRevisions,
   enquiries,
   auditLogs,
 } from "@/lib/db/schema";
@@ -35,11 +35,7 @@ export async function GET(
         id: orderConfirmations.id,
         orderNumber: orderConfirmations.orderNumber,
         clientPoReference: orderConfirmations.clientPoReference,
-        contractTerms: orderConfirmations.contractTerms,
-        agreedContractValue: orderConfirmations.agreedContractValue,
-        advanceAgreed: orderConfirmations.advanceAgreed,
-        startDate: orderConfirmations.startDate,
-        expectedCompletionDate: orderConfirmations.expectedCompletionDate,
+        confirmedOn: orderConfirmations.confirmedOn,
         bankAccountId: orderConfirmations.bankAccountId,
         status: orderConfirmations.status,
         createdAt: orderConfirmations.createdAt,
@@ -54,11 +50,25 @@ export async function GET(
         quotationId: quotations.id,
         quoteNumber: quotations.quoteNumber,
         confirmedRevisionId: orderConfirmations.confirmedRevisionId,
+        clientCode: clients.clientCode,
+        enquiryId: quotations.enquiryId,
+        // The sales order IS the confirmed quotation version — same lines and totals
+        quoteRevision: quotationRevisions.revisionNumber,
+        subtotal: quotationRevisions.subtotal,
+        discountAmount: quotationRevisions.discountAmount,
+        discountPercent: quotationRevisions.discountPercent,
+        gstRate: quotationRevisions.gstRate,
+        cgstAmount: quotationRevisions.cgstAmount,
+        sgstAmount: quotationRevisions.sgstAmount,
+        igstAmount: quotationRevisions.igstAmount,
+        grandTotal: quotationRevisions.grandTotal,
+        terms: quotationRevisions.termsAndConditions,
       })
       .from(orderConfirmations)
       .innerJoin(quotations, eq(orderConfirmations.quotationId, quotations.id))
       .innerJoin(enquiries, eq(quotations.enquiryId, enquiries.id))
       .innerJoin(clients, eq(enquiries.clientId, clients.id))
+      .innerJoin(quotationRevisions, eq(quotationRevisions.id, orderConfirmations.confirmedRevisionId))
       .where(eq(orderConfirmations.id, id));
 
     if (!order) {
@@ -83,57 +93,40 @@ export async function GET(
   }
 }
 
+/** A sales order's items, value, GST and terms are the confirmed version's — only the PO no., bank and status change. */
 const orderUpdateSchema = z.object({
-  startDate: z.string().optional(),
-  expectedCompletionDate: z.string().optional().nullable(),
-  agreedContractValue: z.coerce.number().min(0).optional(),
-  advanceAgreed: z.coerce.number().min(0).optional(),
   clientPoReference: z.string().max(200).optional().nullable(),
-  contractTerms: z.string().max(20000).optional().nullable(),
   bankAccountId: z.string().optional().nullable(),
   status: z.enum(["ACTIVE", "IN_PROGRESS", "COMPLETED", "ON_HOLD"]).optional(),
-  assignedEngineerId: z.string().optional().nullable(),
 });
 
 export const PUT = handler<{ id: string }>({}, async ({ req, user, params }) => {
   const b = await parseBody(req, orderUpdateSchema);
   return db.transaction(async (tx) => {
     const [order] = await tx.select().from(orderConfirmations).where(eq(orderConfirmations.id, params.id));
-    if (!order) throw notFound("Work Order");
+    if (!order) throw notFound("Sales Order");
     await tx
       .update(orderConfirmations)
-      .set({
-        startDate: b.startDate || undefined,
-        expectedCompletionDate: b.expectedCompletionDate,
-        agreedContractValue: b.agreedContractValue,
-        advanceAgreed: b.advanceAgreed,
-        clientPoReference: b.clientPoReference,
-        contractTerms: b.contractTerms,
-        bankAccountId: b.bankAccountId,
-        status: b.status,
-        assignedEngineerId: b.assignedEngineerId,
-      })
+      .set({ clientPoReference: b.clientPoReference, bankAccountId: b.bankAccountId, status: b.status })
       .where(eq(orderConfirmations.id, params.id));
-    if (b.agreedContractValue !== undefined && b.agreedContractValue !== order.agreedContractValue) {
-      await tx.insert(auditLogs).values({
-        id: newId("aud"),
-        userId: user.id,
-        action: "EDIT_CONTRACT_VALUE",
-        entityType: "order_confirmations",
-        entityId: order.id,
-        details: `${order.orderNumber}: ₹${order.agreedContractValue} → ₹${b.agreedContractValue}`,
-      });
-    }
+    await tx.insert(auditLogs).values({
+      id: newId("aud"),
+      userId: user.id,
+      action: "EDIT_SALES_ORDER",
+      entityType: "order_confirmations",
+      entityId: order.id,
+      details: `${order.orderNumber}: PO ${order.clientPoReference || "—"} → ${b.clientPoReference ?? order.clientPoReference ?? "—"}, status ${b.status || order.status}`,
+    });
     return { success: true };
   });
 });
 
-/** Deletes a work order and unlocks its quotation + enquiry so the pipeline stays consistent. */
+/** Deletes a sales order and unlocks its quotation + enquiry so the pipeline stays consistent. */
 export const DELETE = handler<{ id: string }>({ permission: "orders.delete" }, async ({ user, params }) => {
   let removedFiles: Awaited<ReturnType<typeof deleteAttachmentsFor>> = [];
   const result = await db.transaction(async (tx) => {
     const [order] = await tx.select().from(orderConfirmations).where(eq(orderConfirmations.id, params.id));
-    if (!order) throw notFound("Work Order");
+    if (!order) throw notFound("Sales Order");
 
     const [invoice] = await tx
       .select({ invoiceNumber: salesInvoices.invoiceNumber })
@@ -143,7 +136,6 @@ export const DELETE = handler<{ id: string }>({ permission: "orders.delete" }, a
       throw badRequest(`Cannot delete order: Invoice ${invoice.invoiceNumber} is linked. Cancel or unlink the invoice first.`);
     }
 
-    await tx.update(purchaseBills).set({ orderConfirmationId: null }).where(eq(purchaseBills.orderConfirmationId, params.id));
     removedFiles = await deleteAttachmentsFor(tx, "ORDER", [params.id]);
     await tx.delete(orderConfirmations).where(eq(orderConfirmations.id, params.id));
     await tx

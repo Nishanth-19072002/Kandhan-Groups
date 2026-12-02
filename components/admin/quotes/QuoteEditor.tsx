@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { computeTax, resolveInterState } from "@/lib/tax";
 import { inr, quoteLabel } from "@/lib/format";
 import { Letterhead, type QuoteCompany } from "./QuoteDocument";
+import SearchSelect from "@/components/admin/SearchSelect";
+import ItemDescription from "@/components/admin/ItemDescription";
 
 type Mode = "new" | "edit" | "revise";
 
@@ -16,7 +18,6 @@ interface Line {
   costRate: string; // internal, never printed
   margin: string; // internal %, never printed
   unitRate: string; // what the client sees
-  category?: string | null;
   hsnSacCode?: string | null;
 }
 
@@ -123,14 +124,13 @@ export default function QuoteEditor({ mode, quoteId, enquiryId: initialEnquiryId
           const r = d.activeRevision || {};
           setLines(
             (d.items || []).length
-              ? d.items.map((it: { description: string; unit: string; quantity: number; unitRate: number; costRate: number; marginPercent: number; category: string; hsnSacCode: string }) => ({
+              ? d.items.map((it: { description: string; unit: string; quantity: number; unitRate: number; costRate: number; marginPercent: number; hsnSacCode: string }) => ({
                   description: it.description,
                   unit: it.unit,
                   quantity: String(it.quantity),
                   unitRate: String(it.unitRate),
                   costRate: it.costRate ? String(it.costRate) : "",
                   margin: it.costRate ? String(it.marginPercent ?? "") : "",
-                  category: it.category,
                   hsnSacCode: it.hsnSacCode,
                 }))
               : [emptyLine()]
@@ -201,13 +201,12 @@ export default function QuoteEditor({ mode, quoteId, enquiryId: initialEnquiryId
       .filter((l) => l.description.trim())
       .map((l) => ({
         description: l.description.trim(),
-        unit: l.unit.trim() || "nos",
+        unit: l.unit.trim(),
         quantity: num(l.quantity),
         unitRate: num(l.unitRate),
         costRate: l.costRate !== "" ? num(l.costRate) : 0,
         marginPercent: l.costRate !== "" && l.margin !== "" ? num(l.margin) : undefined,
-        category: l.category ?? undefined,
-        hsnSacCode: l.hsnSacCode ?? undefined,
+        hsnSacCode: l.hsnSacCode?.trim() || null,
       }));
     if (!items.length) return setError("Add at least one item with a description.");
     if (items.some((it) => it.quantity <= 0)) return setError("Every item needs a quantity.");
@@ -281,27 +280,17 @@ export default function QuoteEditor({ mode, quoteId, enquiryId: initialEnquiryId
           <div>
             <div className={label}>Enquiry</div>
             {canChangeEnquiry ? (
-              <select
-                className={cell}
+              <SearchSelect
                 value={enquiry?.id || ""}
-                onChange={(e) => setEnquiry(enquiryOptions.find((o) => o.id === e.target.value) || (enquiry?.id === e.target.value ? enquiry : null))}
-              >
-                <option value="" disabled>
-                  Choose the enquiry…
-                </option>
-                {enquiry && !enquiryOptions.some((o) => o.id === enquiry.id) && (
-                  <option value={enquiry.id}>
-                    {enquiry.enquiryNumber} · {enquiry.clientName}
-                  </option>
-                )}
-                {enquiryOptions.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.enquiryNumber} · {o.clientName}
-                    {o.companyName ? ` (${o.companyName})` : ""}
-                    {o.description ? ` — ${o.description.slice(0, 40)}` : ""}
-                  </option>
-                ))}
-              </select>
+                placeholder="Search enquiry no., client, phone…"
+                options={[...(enquiry && !enquiryOptions.some((o) => o.id === enquiry.id) ? [enquiry] : []), ...enquiryOptions].map((o) => ({
+                  value: o.id,
+                  label: `${o.enquiryNumber || "Enquiry"} · ${o.companyName || o.clientName}`,
+                  sub: [o.companyName ? o.clientName : null, o.clientPhone, o.description?.slice(0, 60)].filter(Boolean).join(" · "),
+                  keywords: `${o.clientCode || ""} ${o.clientEmail || ""}`,
+                }))}
+                onChange={(id) => setEnquiry(enquiryOptions.find((o) => o.id === id) || (enquiry?.id === id ? enquiry : null))}
+              />
             ) : (
               <div className="font-mono text-sm">{enquiry?.enquiryNumber}</div>
             )}
@@ -332,11 +321,12 @@ export default function QuoteEditor({ mode, quoteId, enquiryId: initialEnquiryId
             <div className="text-[11px] text-amber-800 mb-1">Cost and margin (yellow) are for you only — they are never printed.</div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] text-sm">
+            <table className="w-full min-w-[1060px] text-sm">
               <thead className="text-[10px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="text-left py-1.5 w-8">#</th>
                   <th className="text-left py-1.5">Description</th>
+                  <th className="text-left py-1.5 w-24">HSN/SAC</th>
                   <th className="text-left py-1.5 w-24">Unit</th>
                   <th className="text-right py-1.5 w-20">Qty</th>
                   <th className="text-right py-1.5 w-28 text-amber-800">Cost rate (₹)</th>
@@ -351,7 +341,25 @@ export default function QuoteEditor({ mode, quoteId, enquiryId: initialEnquiryId
                   <tr key={i} className="align-top border-t border-slate-100">
                     <td className="py-2 pt-3.5 text-slate-400">{i + 1}</td>
                     <td className="py-2 pr-2">
-                      <textarea value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} rows={2} className={cell} placeholder="e.g. Laying 80mm interlocking paver blocks incl. sand bed" />
+                      <ItemDescription
+                        value={l.description}
+                        className={cell}
+                        onChange={(v) => setLine(i, { description: v })}
+                        onPick={(s) => {
+                          const cost = s.costRate && s.costRate > 0 ? s.costRate : 0;
+                          setLine(i, {
+                            description: s.description,
+                            unit: s.unit,
+                            hsnSacCode: s.hsnSacCode,
+                            unitRate: String(s.unitRate),
+                            costRate: cost ? String(cost) : l.costRate,
+                            margin: cost ? String(r2(((s.unitRate - cost) / cost) * 100)) : l.margin,
+                          });
+                        }}
+                      />
+                    </td>
+                    <td className="py-2 pr-2">
+                      <input value={l.hsnSacCode || ""} onChange={(e) => setLine(i, { hsnSacCode: e.target.value })} className={`${cell} font-mono`} placeholder="Optional" />
                     </td>
                     <td className="py-2 pr-2">
                       <input value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} className={cell} placeholder="sq.ft" />
