@@ -33,6 +33,7 @@ export default async function AdminDashboardPage() {
     [confirmedQuotesCount],
     [salesTotals],
     recentEnquiries,
+    [moneyInOut],
   ] = await Promise.all([
     db.select({ count: sql<number>`count(*)` }).from(enquiries),
     db
@@ -67,6 +68,12 @@ export default async function AdminDashboardPage() {
       .innerJoin(clients, eq(enquiries.clientId, clients.id))
       .orderBy(desc(enquiries.createdAt))
       .limit(5),
+    isFinanceUser
+      ? db.all<{ receivable: number; payable: number }>(sql`
+          SELECT
+            coalesce((SELECT sum(balance_amount) FROM sales_invoices WHERE status = 'ACTIVE' AND invoice_type <> 'PROFORMA'), 0) AS receivable,
+            coalesce((SELECT sum(balance_amount) FROM purchase_bills WHERE status <> 'CANCELLED'), 0) AS payable`)
+      : Promise.resolve([{ receivable: 0, payable: 0 }]),
   ]);
 
   const netGstLiability = Math.round(salesTotals?.outputGst || 0);
@@ -193,6 +200,16 @@ export default async function AdminDashboardPage() {
               <p className="text-[11px] text-slate-500 mt-1">
                 On all active tax invoices
               </p>
+              <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-[11px]">
+                <Link href="/admin/payments" className="hover:underline">
+                  <div className="text-slate-500">To receive</div>
+                  <div className="text-sm font-extrabold text-emerald-700">₹{Math.round(Number(moneyInOut?.receivable || 0)).toLocaleString("en-IN")}</div>
+                </Link>
+                <Link href="/admin/purchases/vendors" className="hover:underline">
+                  <div className="text-slate-500">To pay vendors</div>
+                  <div className="text-sm font-extrabold text-rose-700">₹{Math.round(Number(moneyInOut?.payable || 0)).toLocaleString("en-IN")}</div>
+                </Link>
+              </div>
             </div>
             <Link
               href="/admin/gst"

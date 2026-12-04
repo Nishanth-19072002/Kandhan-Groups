@@ -230,6 +230,8 @@ function ProjectFile() {
                 ["Received", summary.received],
                 ["Outstanding", summary.outstanding],
                 ["Left to invoice", summary.yetToInvoice],
+                ["Purchase cost", summary.purchaseCost],
+                ["Margin on invoiced (ex-GST)", summary.marginExGst],
               ]
             : []),
         ].map(([label, v]) => (

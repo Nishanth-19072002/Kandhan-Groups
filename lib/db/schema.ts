@@ -293,72 +293,164 @@ export const auditLogs = sqliteTable("audit_logs", {
   index("idx_audit_entity").on(t.entityType, t.entityId),
 ]);
 
-// 21. Business Network Groups (Legacy fallback)
-export const networkGroups = sqliteTable("network_groups", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  description: text("description"),
-  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
-
-// 22. Civil Trade Categories & Master Items (Materials, Labor, Equipment, Services with Aliases)
-export const networkCategories = sqliteTable("network_categories", {
-  id: text("id").primaryKey(),
-  department: text("department", {
-    enum: ["MATERIALS", "TRADES_LABOR", "EQUIPMENT", "SERVICES"],
-  }).notNull().default("MATERIALS"),
-  name: text("name").notNull().unique(),
-  aliases: text("aliases"), // e.g. "jalli, blue metal, 20mm aggregate"
-  defaultUnit: text("default_unit").default("per bag"),
-  description: text("description"),
-  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-});
-
-// 23. Business Network Contacts
+// 21. Contacts Book — everyone the business works with: workers, suppliers, contractors, services.
+//     What they do / supply = tags; rates & talks = dated notes. (Vendors for purchases are a separate list.)
 export const networkContacts = sqliteTable("network_contacts", {
   id: text("id").primaryKey(),
-  groupId: text("group_id").references(() => networkGroups.id, { onDelete: "set null" }),
   firmName: text("firm_name"),
   contactPerson: text("contact_person").notNull(),
   phone: text("phone").notNull(),
   alternatePhone: text("alternate_phone"),
   email: text("email"),
-  city: text("city").notNull(),
+  city: text("city").notNull().default(""), // area / city
   areaLocality: text("area_locality"),
   fullAddress: text("full_address"),
-  standardRate: text("standard_rate"),
-  rateUnit: text("rate_unit"),
-  paymentTerms: text("payment_terms"),
-  description: text("description"),
-  rating: integer("rating").default(5),
-  tierLevel: text("tier_level").default("TIER_1"),
   gstin: text("gstin"),
   isActive: integer("is_active", { mode: "boolean" }).default(true),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").default(sql`CURRENT_TIMESTAMP`),
-}, (t) => [
-  index("idx_contacts_group").on(t.groupId),
-]);
+}, (t) => [index("idx_contacts_phone").on(t.phone)]);
 
-// 24. Contact Supplies Junction Table (Multi-Item Supplier Registry)
-export const contactSupplies = sqliteTable("contact_supplies", {
+// 22. Tags: typed freely ("paint", "mason", "jcb"…), created the first time they are used.
+export const tags = sqliteTable("tags", {
   id: text("id").primaryKey(),
-  contactId: text("contact_id")
-    .notNull()
-    .references(() => networkContacts.id, { onDelete: "cascade" }),
-  categoryId: text("category_id")
-    .notNull()
-    .references(() => networkCategories.id, { onDelete: "cascade" }),
-  brandOrSpecs: text("brand_or_specs"), // e.g. "UltraTech / ACC", "JSW 550D"
-  standardRate: text("standard_rate"),
-  rateUnit: text("rate_unit"),
-  notes: text("notes"),
+  name: text("name").notNull().unique(), // stored lower-case
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
-}, (t) => [
-  index("idx_supplies_contact").on(t.contactId),
-  index("idx_supplies_category").on(t.categoryId),
-]);
+});
 
+export const contactTags = sqliteTable("contact_tags", {
+  contactId: text("contact_id").notNull().references(() => networkContacts.id, { onDelete: "cascade" }),
+  tagId: text("tag_id").notNull().references(() => tags.id, { onDelete: "cascade" }),
+}, (t) => [index("idx_contact_tags_tag").on(t.tagId)]);
+
+// 23. Dated notes on a contact — e.g. "Asian Royale ₹310/L, Berger ₹295/L, 2 days delivery"
+export const contactNotes = sqliteTable("contact_notes", {
+  id: text("id").primaryKey(),
+  contactId: text("contact_id").notNull().references(() => networkContacts.id, { onDelete: "cascade" }),
+  note: text("note").notNull(),
+  notedOn: text("noted_on").notNull(),
+  createdByUserId: text("created_by_user_id").references(() => users.id),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [index("idx_contact_notes_contact").on(t.contactId)]);
+
+// 26. Purchases. Vendors are their own list (separate from the Contacts Book). A purchase order is optional:
+//     local vendors are billed directly. Every PO / bill / payment can be tagged to a sales order (site).
+export const vendors = sqliteTable("vendors", {
+  id: text("id").primaryKey(),
+  firmName: text("firm_name"),
+  contactPerson: text("contact_person").notNull(),
+  phone: text("phone").notNull(),
+  alternatePhone: text("alternate_phone"),
+  email: text("email"),
+  city: text("city").notNull().default(""),
+  fullAddress: text("full_address"),
+  gstin: text("gstin"),
+  isActive: integer("is_active", { mode: "boolean" }).default(true),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [index("idx_vendors_phone").on(t.phone)]);
+
+export const purchaseOrders = sqliteTable("purchase_orders", {
+  id: text("id").primaryKey(),
+  poNumber: text("po_number").notNull().unique(), // KG/PO/26-27/001
+  vendorId: text("vendor_id").notNull().references(() => vendors.id),
+  orderConfirmationId: text("order_confirmation_id").references(() => orderConfirmations.id),
+  poDate: text("po_date").notNull(),
+  deliveryAddress: text("delivery_address"),
+  terms: text("terms"),
+  taxableValue: real("taxable_value").notNull().default(0),
+  cgstAmount: real("cgst_amount").notNull().default(0),
+  sgstAmount: real("sgst_amount").notNull().default(0),
+  igstAmount: real("igst_amount").notNull().default(0),
+  totalAmount: real("total_amount").notNull().default(0),
+  vendorName: text("vendor_name"),
+  vendorGstin: text("vendor_gstin"),
+  status: text("status", { enum: ["OPEN", "BILLED", "CANCELLED"] }).notNull().default("OPEN"),
+  createdByUserId: text("created_by_user_id").references(() => users.id),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [index("idx_po_vendor").on(t.vendorId), index("idx_po_order").on(t.orderConfirmationId)]);
+
+export const purchaseOrderItems = sqliteTable("purchase_order_items", {
+  id: text("id").primaryKey(),
+  purchaseOrderId: text("purchase_order_id").notNull().references(() => purchaseOrders.id, { onDelete: "cascade" }),
+  itemOrder: integer("item_order").notNull().default(0),
+  description: text("description").notNull(),
+  hsnSacCode: text("hsn_sac_code"),
+  unit: text("unit"),
+  quantity: real("quantity").notNull().default(1),
+  unitRate: real("unit_rate").notNull(),
+  gstRate: real("gst_rate").notNull().default(0),
+  amount: real("amount").notNull(), // ex-GST
+}, (t) => [index("idx_po_items").on(t.purchaseOrderId)]);
+
+// Vendor's bill. paid / balance / payment status are recalculated from vendor_payment_allocations.
+export const purchaseBills = sqliteTable("purchase_bills", {
+  id: text("id").primaryKey(),
+  billNumber: text("bill_number").notNull().unique(), // our number KG/PB/26-27/001
+  vendorId: text("vendor_id").notNull().references(() => vendors.id),
+  vendorBillNo: text("vendor_bill_no"), // the number printed on the vendor's bill
+  billDate: text("bill_date").notNull(),
+  purchaseOrderId: text("purchase_order_id").references(() => purchaseOrders.id),
+  orderConfirmationId: text("order_confirmation_id").references(() => orderConfirmations.id),
+  hasGst: integer("has_gst", { mode: "boolean" }).notNull().default(true),
+  itcEligible: integer("itc_eligible", { mode: "boolean" }).notNull().default(true),
+  taxableValue: real("taxable_value").notNull().default(0),
+  cgstAmount: real("cgst_amount").notNull().default(0),
+  sgstAmount: real("sgst_amount").notNull().default(0),
+  igstAmount: real("igst_amount").notNull().default(0),
+  roundOff: real("round_off").notNull().default(0),
+  totalAmount: real("total_amount").notNull(),
+  amountPaid: real("amount_paid").notNull().default(0),
+  balanceAmount: real("balance_amount").notNull().default(0),
+  paymentStatus: text("payment_status", { enum: ["UNPAID", "PARTIAL", "PAID"] }).notNull().default("UNPAID"),
+  vendorName: text("vendor_name"), // saved at entry
+  vendorGstin: text("vendor_gstin"),
+  notes: text("notes"),
+  status: text("status", { enum: ["ENTERED", "VERIFIED", "CANCELLED"] }).notNull().default("ENTERED"),
+  createdByUserId: text("created_by_user_id").references(() => users.id),
+  verifiedByUserId: text("verified_by_user_id").references(() => users.id),
+  verifiedAt: text("verified_at"),
+  cancelledAt: text("cancelled_at"),
+  cancelReason: text("cancel_reason"),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [index("idx_pb_vendor").on(t.vendorId), index("idx_pb_order").on(t.orderConfirmationId), index("idx_pb_date").on(t.billDate)]);
+
+export const purchaseBillItems = sqliteTable("purchase_bill_items", {
+  id: text("id").primaryKey(),
+  purchaseBillId: text("purchase_bill_id").notNull().references(() => purchaseBills.id, { onDelete: "cascade" }),
+  itemOrder: integer("item_order").notNull().default(0),
+  description: text("description").notNull(),
+  hsnSacCode: text("hsn_sac_code"),
+  unit: text("unit"),
+  quantity: real("quantity").notNull().default(1),
+  unitRate: real("unit_rate").notNull(),
+  gstRate: real("gst_rate").notNull().default(0),
+  amount: real("amount").notNull(), // ex-GST
+}, (t) => [index("idx_pb_items").on(t.purchaseBillId)]);
+
+// Money paid to a vendor. Settles a chosen bill, else the oldest bills first; anything left is an advance.
+export const vendorPayments = sqliteTable("vendor_payments", {
+  id: text("id").primaryKey(),
+  voucherNumber: text("voucher_number").notNull().unique(), // KG/VP/26-27/001
+  vendorId: text("vendor_id").notNull().references(() => vendors.id),
+  paymentDate: text("payment_date").notNull(),
+  amount: real("amount").notNull(), // money actually paid
+  tdsAmount: real("tds_amount").notNull().default(0), // TDS deducted (also settles the bill)
+  paymentMode: text("payment_mode", { enum: ["NEFT_RTGS", "UPI", "CHEQUE", "CASH"] }).notNull().default("NEFT_RTGS"),
+  referenceNumber: text("reference_number"),
+  notes: text("notes"),
+  purchaseBillId: text("purchase_bill_id").references(() => purchaseBills.id), // chosen bill (optional)
+  orderConfirmationId: text("order_confirmation_id").references(() => orderConfirmations.id), // site (optional)
+  createdByUserId: text("created_by_user_id").references(() => users.id),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [index("idx_vp_vendor").on(t.vendorId)]);
+
+export const vendorPaymentAllocations = sqliteTable("vendor_payment_allocations", {
+  id: text("id").primaryKey(),
+  vendorPaymentId: text("vendor_payment_id").notNull().references(() => vendorPayments.id, { onDelete: "cascade" }),
+  purchaseBillId: text("purchase_bill_id").notNull().references(() => purchaseBills.id, { onDelete: "cascade" }),
+  amount: real("amount").notNull(),
+}, (t) => [index("idx_vpa_payment").on(t.vendorPaymentId), index("idx_vpa_bill").on(t.purchaseBillId)]);
 
 // 25. Document number counters (one row per series + financial year, e.g. "INV:26-27")
 export const documentSequences = sqliteTable("document_sequences", {
@@ -368,7 +460,7 @@ export const documentSequences = sqliteTable("document_sequences", {
 
 // 26. Attachments — ONE table for every file on every document (client PO, contract,
 //     drawings, site photos, vendor bills, payment proofs). Linked by entity type + id.
-export const ATTACHMENT_ENTITIES = ["CLIENT", "ENQUIRY", "QUOTATION", "ORDER", "INVOICE", "PAYMENT"] as const;
+export const ATTACHMENT_ENTITIES = ["CLIENT", "ENQUIRY", "QUOTATION", "ORDER", "INVOICE", "PAYMENT", "PURCHASE_ORDER", "PURCHASE_BILL", "VENDOR_PAYMENT"] as const;
 export const ATTACHMENT_KINDS = ["CLIENT_PO", "CONTRACT", "DRAWING", "SITE_PHOTO", "BILL", "PAYMENT_PROOF", "OTHER"] as const;
 export const attachments = sqliteTable("attachments", {
   id: text("id").primaryKey(),

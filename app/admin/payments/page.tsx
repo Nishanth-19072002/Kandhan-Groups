@@ -95,7 +95,7 @@ function PaymentsInner() {
     <div className="max-w-7xl mx-auto space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Payments</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Payments Received</h1>
           <p className="text-sm text-slate-500 mt-0.5">Money received against invoices — full, part or instalments, with proof.</p>
         </div>
         <button type="button" onClick={() => setRecording(true)} className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold">

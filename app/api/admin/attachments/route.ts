@@ -23,7 +23,7 @@ export const GET = handler({}, async ({ req, user }) => {
     entityType: sp.get("entityType"),
     entityId: sp.get("entityId"),
   });
-  if ((entityType === "INVOICE" || entityType === "PAYMENT") && !can(user.role, "invoices.write")) throw new ApiError(403, "Not allowed");
+  if ((entityType === "INVOICE" || entityType === "PAYMENT" || entityType === "VENDOR_PAYMENT") && !can(user.role, "invoices.write")) throw new ApiError(403, "Not allowed");
   let storage: "BLOB" | "LOCAL" | "NONE" = "NONE";
   try {
     storage = storageMode();

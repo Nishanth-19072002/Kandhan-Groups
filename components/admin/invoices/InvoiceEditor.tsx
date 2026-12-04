@@ -1,5 +1,6 @@
 "use client";
 
+import { todayLocal } from "@/lib/localDate";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -44,7 +45,7 @@ const num = (v: string | number | null | undefined) => {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const cell = "w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500";
 const label = "block text-[10px] font-extrabold uppercase tracking-widest text-slate-500 mb-1";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayLocal;
 
 export default function InvoiceEditor({
   mode,

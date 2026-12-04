@@ -1,5 +1,6 @@
 "use client";
 
+import { todayLocal } from "@/lib/localDate";
 import { useState } from "react";
 import { inr } from "@/lib/format";
 import SearchSelect from "@/components/admin/SearchSelect";
@@ -36,7 +37,7 @@ export default function RecordPaymentDialog({
   const [amount, setAmount] = useState(invoice ? String(invoice.balanceAmount) : "");
   const [mode, setMode] = useState("NEFT_RTGS");
   const [ref, setRef] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLocal());
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState("");
@@ -101,7 +102,7 @@ export default function RecordPaymentDialog({
               />
             </div>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
             <div>
               <label className={label}>Amount received (₹) *</label>
               <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" className={input} required />

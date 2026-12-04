@@ -9,6 +9,7 @@ export interface ItemSuggestion {
   unitRate: number;
   hsnSacCode: string;
   costRate: number | null;
+  gstRate?: number | null;
 }
 
 /**
@@ -21,12 +22,15 @@ export default function ItemDescription({
   onPick,
   className,
   placeholder = "e.g. Laying 80mm interlocking paver blocks incl. sand bed",
+  source = "sales",
 }: {
   value: string;
   onChange: (v: string) => void;
   onPick: (s: ItemSuggestion) => void;
   className: string;
   placeholder?: string;
+  /** "purchase" suggests from earlier bills / POs */
+  source?: "sales" | "purchase";
 }) {
   const [items, setItems] = useState<ItemSuggestion[]>([]);
   const [open, setOpen] = useState(false);
@@ -39,7 +43,7 @@ export default function ItemDescription({
     if (q.length < 3) return setItems([]);
     const ctrl = new AbortController();
     const t = setTimeout(() => {
-      fetch(`/api/admin/quotations/item-suggestions?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
+      fetch(`/api/admin/quotations/item-suggestions?q=${encodeURIComponent(q)}${source === "purchase" ? "&src=purchase" : ""}`, { signal: ctrl.signal })
         .then((r) => r.json())
         .then((d) => {
           const list = ((d.items || []) as ItemSuggestion[]).filter((s) => s.description.trim().toLowerCase() !== q.toLowerCase());
@@ -52,7 +56,7 @@ export default function ItemDescription({
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [value]);
+  }, [value, source]);
 
   const show = open && items.length > 0;
   const pick = (s: ItemSuggestion) => {

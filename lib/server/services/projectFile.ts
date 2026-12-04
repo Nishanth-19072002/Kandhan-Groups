@@ -17,6 +17,7 @@ import { notFound, type AuthUser } from "@/lib/server/api";
 import { can } from "@/lib/permissions";
 import { money } from "@/lib/tax";
 import { toPublicAttachment, type EntityType } from "./attachments";
+import { siteCosts } from "./purchases";
 
 export type TraceType = "CLIENT" | "ENQUIRY" | "QUOTATION" | "ORDER" | "INVOICE";
 
@@ -155,6 +156,10 @@ export async function getProjectFile(enquiryId: string, user: AuthUser) {
   const contractValue = orderRows.reduce((a, r) => a + r.orderValue, 0);
   const invoiced = activeTax.reduce((a, i) => a + i.totalInvoiceAmount, 0);
   const received = invRows.filter((i) => i.status === "ACTIVE").reduce((a, i) => a + i.amountPaid, 0);
+  // Purchase cost of these sites (claimable GST excluded) and margin on what is invoiced (ex-GST)
+  const costs = finance ? await siteCosts(orderIds) : new Map();
+  const purchaseCost = [...costs.values()].reduce((a, c) => a + c.cost, 0);
+  const invoicedTaxable = activeTax.reduce((a, i) => a + i.taxableValue, 0);
 
   return {
     client: row.client,
@@ -174,6 +179,8 @@ export async function getProjectFile(enquiryId: string, user: AuthUser) {
             received: money(received),
             outstanding: money(invoiced - received),
             yetToInvoice: money(contractValue - invoiced),
+            purchaseCost: money(purchaseCost),
+            marginExGst: money(invoicedTaxable - purchaseCost),
           }
         : {}),
     },

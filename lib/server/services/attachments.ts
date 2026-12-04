@@ -13,6 +13,9 @@ import {
   orderConfirmations,
   salesInvoices,
   invoicePayments,
+  purchaseOrders,
+  purchaseBills,
+  vendorPayments,
 } from "@/lib/db/schema";
 import { ApiError, badRequest, newId, notFound, type AuthUser } from "@/lib/server/api";
 import { can } from "@/lib/permissions";
@@ -64,11 +67,14 @@ const ENTITY_TABLE = {
   ORDER: orderConfirmations,
   INVOICE: salesInvoices,
   PAYMENT: invoicePayments,
+  PURCHASE_ORDER: purchaseOrders,
+  PURCHASE_BILL: purchaseBills,
+  VENDOR_PAYMENT: vendorPayments,
 } as const;
 
 /** The document must exist, and finance-only documents need a finance role. */
 export async function assertTarget(tx: DbOrTx, user: AuthUser, entityType: EntityType, entityId: string) {
-  if ((entityType === "INVOICE" || entityType === "PAYMENT") && !can(user.role, "invoices.write")) {
+  if ((entityType === "INVOICE" || entityType === "PAYMENT" || entityType === "VENDOR_PAYMENT") && !can(user.role, "invoices.write")) {
     throw new ApiError(403, "Only Super Admin or Accountant can manage invoice files.");
   }
   const table = ENTITY_TABLE[entityType];

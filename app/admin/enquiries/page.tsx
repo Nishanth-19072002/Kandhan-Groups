@@ -1,5 +1,6 @@
 "use client";
 
+import { todayLocal } from "@/lib/localDate";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import RowMenu from "@/components/admin/RowMenu";
@@ -54,7 +55,7 @@ const STATUS: Record<EnquiryItem["status"], { label: string; cls: string }> = {
   CANCELLED: { label: "Cancelled", cls: "bg-slate-100 text-slate-500 border-slate-300" },
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayLocal;
 const fmtDate = (d?: string | null) => {
   if (!d) return "—";
   const iso = d.length <= 10 ? d : d.replace(" ", "T") + (d.includes("Z") ? "" : "Z");

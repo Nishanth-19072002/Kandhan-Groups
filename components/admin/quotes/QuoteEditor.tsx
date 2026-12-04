@@ -1,5 +1,6 @@
 "use client";
 
+import { todayLocal } from "@/lib/localDate";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -70,7 +71,7 @@ export default function QuoteEditor({ mode, quoteId, enquiryId: initialEnquiryId
   const [terms, setTerms] = useState("");
   const [bankId, setBankId] = useState("");
   const [revisionNote, setRevisionNote] = useState("");
-  const [quoteDate, setQuoteDate] = useState(new Date().toISOString().slice(0, 10));
+  const [quoteDate, setQuoteDate] = useState(todayLocal());
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

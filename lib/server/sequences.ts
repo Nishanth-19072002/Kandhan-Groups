@@ -5,7 +5,7 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type DbOrTx = typeof db | Tx;
 
 /** FY-based series, plus "C" (client codes) which never resets. */
-export type DocType = "ENQ" | "Q" | "SO" | "INV" | "PI" | "PO" | "C";
+export type DocType = "ENQ" | "Q" | "SO" | "INV" | "PI" | "PO" | "PB" | "VP" | "C";
 
 /** Today's date (YYYY-MM-DD) in India Standard Time. */
 export function todayIST(): string {

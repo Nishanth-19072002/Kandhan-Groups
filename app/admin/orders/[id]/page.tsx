@@ -5,6 +5,7 @@ import Link from "next/link";
 import AttachmentsPanel from "@/components/admin/AttachmentsPanel";
 import QuoteDocument, { fmtDocDate } from "@/components/admin/quotes/QuoteDocument";
 import { useSalesOrder } from "@/components/admin/orders/useSalesOrder";
+import SiteCosts from "@/components/admin/purchases/SiteCosts";
 import { printInPlace } from "@/components/admin/printInPlace";
 import { inr, quoteLabel } from "@/lib/format";
 
@@ -71,6 +72,8 @@ export default function SalesOrderPage({ params }: { params: Promise<{ id: strin
         <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 mb-2">Client PO &amp; files</div>
         <AttachmentsPanel entityType="ORDER" entityId={id} kinds={["CLIENT_PO"]} initial={data.attachments} compact />
       </div>
+
+      <SiteCosts orderId={id} />
 
       <div className="border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <QuoteDocument

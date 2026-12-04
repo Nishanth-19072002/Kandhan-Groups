@@ -4,6 +4,7 @@ import { salesInvoices, clients, gstMonthlyReconciliations } from "@/lib/db/sche
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getCompany } from "@/lib/server/company";
 import { gstSetOff, money } from "@/lib/tax";
+import { itcBills } from "@/lib/server/services/purchases";
 import { eq, and, gte, lte, ne, sql } from "drizzle-orm";
 
 export async function GET(req: Request) {
@@ -81,16 +82,26 @@ export async function GET(req: Request) {
     sgst: sum(sales.map((s) => s.sgstAmount)) + (recon?.manualAdjustmentSgst || 0),
     igst: sum(sales.map((s) => s.igstAmount)) + (recon?.manualAdjustmentIgst || 0),
   };
-  const credit = { cgst: 0, sgst: 0, igst: 0 }; // purchases / ITC not tracked yet
+  const itc = await itcBills(startDate, endDate);
+  lines.push(row("--- SECTION 2: PURCHASE BILLS — INPUT TAX CREDIT (GSTR-3B TABLE 4) ---"));
+  lines.push(row("Our Ref", "Vendor Bill No", "Bill Date", "Vendor", "Vendor GSTIN", "Taxable Value (INR)", "CGST (INR)", "SGST (INR)", "IGST (INR)", "Total (INR)", "ITC"));
+  for (const b of itc.bills) {
+    const counted = itc.eligible.includes(b);
+    lines.push(row(b.billNumber, b.vendorBillNo || "", b.billDate, b.vendorName, b.vendorGstin || "UNREGISTERED", b.taxableValue, b.cgstAmount, b.sgstAmount, b.igstAmount, b.totalAmount, counted ? "CLAIMED" : b.status === "ENTERED" ? "NOT VERIFIED" : "NOT CLAIMED"));
+  }
+  lines.push("");
+  const credit = { cgst: sum(itc.eligible.map((b) => b.cgstAmount)), sgst: sum(itc.eligible.map((b) => b.sgstAmount)), igst: sum(itc.eligible.map((b) => b.igstAmount)) };
   const so = gstSetOff(output, credit);
 
-  lines.push(row("--- SECTION 2: MONTHLY GST SUMMARY ---"));
+  lines.push(row("--- SECTION 3: MONTHLY GST SUMMARY ---"));
   lines.push(row("", "CGST", "SGST", "IGST", "Total"));
   lines.push(row("Output tax (incl. adjustments)", output.cgst, output.sgst, output.igst, money(output.cgst + output.sgst + output.igst)));
+  lines.push(row("Input tax credit (verified bills)", credit.cgst, credit.sgst, credit.igst, money(credit.cgst + credit.sgst + credit.igst)));
   lines.push(row("Net payable in cash", so.payableCgst, so.payableSgst, so.payableIgst, so.totalPayable));
+  if (so.totalCarryForward > 0) lines.push(row("ITC carried forward", so.carryForwardCgst, so.carryForwardSgst, so.carryForwardIgst, so.totalCarryForward));
   lines.push(row("Taxable outward value", sum(sales.map((s) => s.taxableValue))));
   if (recon?.adjustmentReason) lines.push(row("Adjustment reason", recon.adjustmentReason));
-  lines.push(row(sales.length === 0 ? "STATUS: NIL RETURN MONTH" : "STATUS: TAXABLE TRANSACTIONS PROCESSED"));
+  lines.push(row(sales.length === 0 && itc.bills.length === 0 ? "STATUS: NIL RETURN MONTH" : "STATUS: TAXABLE TRANSACTIONS PROCESSED"));
 
   // BOM so Excel opens the ₹/Unicode text correctly
   return new NextResponse("﻿" + lines.join("\r\n"), {

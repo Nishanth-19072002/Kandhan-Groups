@@ -1,5 +1,6 @@
 "use client";
 
+import { todayLocal } from "@/lib/localDate";
 import { useState } from "react";
 import Link from "next/link";
 import { inr, quoteLabel } from "@/lib/format";
@@ -20,7 +21,7 @@ export default function ConfirmQuoteDialog({
   onClose: () => void;
   onConfirmed?: (r: { orderId: string; orderNumber: string }) => void;
 }) {
-  const [confirmedOn, setConfirmedOn] = useState(new Date().toISOString().slice(0, 10));
+  const [confirmedOn, setConfirmedOn] = useState(todayLocal());
   const [poRef, setPoRef] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");

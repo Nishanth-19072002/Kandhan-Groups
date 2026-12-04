@@ -19,6 +19,8 @@ export const PERMISSIONS = {
   "invoices.write": FINANCE,
   "invoices.cancel": FINANCE,
   "payments.write": FINANCE,
+  "purchases.verify": FINANCE,
+  "purchases.cancel": FINANCE,
   "banks.write": ADMIN_ONLY,
   "gst.access": FINANCE,
   "settings.access": ADMIN_ONLY,
@@ -44,12 +46,17 @@ const PATH_RULES: { prefix: string; roles: UserRole[] }[] = [
   { prefix: "/admin/gst", roles: FINANCE },
   { prefix: "/admin/invoices", roles: FINANCE },
   { prefix: "/admin/payments", roles: FINANCE },
+  { prefix: "/admin/purchases/payments", roles: FINANCE },
+  { prefix: "/admin/purchases/vendors", roles: FINANCE },
   { prefix: "/api/admin/users", roles: ADMIN_ONLY },
   { prefix: "/api/admin/backups", roles: ADMIN_ONLY },
   { prefix: "/api/admin/settings", roles: ADMIN_ONLY },
   { prefix: "/api/admin/gst", roles: FINANCE },
   { prefix: "/api/admin/invoices", roles: FINANCE },
   { prefix: "/api/admin/payments", roles: FINANCE },
+  { prefix: "/api/admin/purchases/payments", roles: FINANCE },
+  { prefix: "/api/admin/purchases/vendors", roles: FINANCE },
+  { prefix: "/api/admin/purchases/site", roles: FINANCE },
 ];
 
 export function canAccessPath(role: string | undefined | null, pathname: string): boolean {

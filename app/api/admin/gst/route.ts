@@ -7,6 +7,7 @@ import {
 } from "@/lib/db/schema";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { gstSetOff, money } from "@/lib/tax";
+import { itcBills } from "@/lib/server/services/purchases";
 import { eq, sql, and, gte, lte, ne } from "drizzle-orm";
 import crypto from "crypto";
 
@@ -78,11 +79,13 @@ export async function GET(req: Request) {
       else b2cSalesCount++;
     }
 
-    // Purchases / input tax credit: not tracked yet (purchasing will be rebuilt) — ITC is 0
-    const totalInwardTaxable = 0;
-    const inputEligibleCgst = 0;
-    const inputEligibleSgst = 0;
-    const inputEligibleIgst = 0;
+    // Input tax credit: verified GST bills (ITC-eligible, vendor has a GSTIN) dated in this month
+    const itc = await itcBills(startDate, endDate);
+    const sumOf = (k: "taxableValue" | "cgstAmount" | "sgstAmount" | "igstAmount") => money(itc.eligible.reduce((a, b) => a + b[k], 0));
+    const totalInwardTaxable = sumOf("taxableValue");
+    const inputEligibleCgst = sumOf("cgstAmount");
+    const inputEligibleSgst = sumOf("sgstAmount");
+    const inputEligibleIgst = sumOf("igstAmount");
 
     totalOutwardTaxable = money(totalOutwardTaxable); outputCgst = money(outputCgst); outputSgst = money(outputSgst); outputIgst = money(outputIgst);
 
@@ -119,7 +122,7 @@ export async function GET(req: Request) {
     const itcCarriedForward = setOff.totalCarryForward;
     void totalAdj;
 
-    const isNilReturn = sales.length === 0;
+    const isNilReturn = sales.length === 0 && itc.bills.length === 0;
 
     return NextResponse.json({
       month,
@@ -148,8 +151,10 @@ export async function GET(req: Request) {
         itcCarriedForward,
         b2bSalesCount,
         b2cSalesCount,
+        billsToVerify: itc.pending,
       },
       sales,
+      purchases: itc.bills.map((b) => ({ ...b, counted: itc.eligible.includes(b) })),
     });
   } catch (error) {
     console.error("Fetch GST reconciliation error:", error);

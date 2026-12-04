@@ -14,6 +14,10 @@ import {
   FileCheck2,
   Receipt,
   Wallet,
+  ShoppingCart,
+  ClipboardList,
+  Banknote,
+  Truck,
   Calculator,
   Database,
   ShieldCheck,
@@ -78,79 +82,47 @@ export default function AdminShell({ user, children }: AdminShellProps) {
     },
   }[user.role];
 
-  // Navigation Items with RBAC visibility rules
-  const navItems = [
+  // Menu by module: Sales, Purchases, Accounts, Contacts (kept on its own), Admin
+  const can = (path: string) => canAccessPath(user.role, path);
+  const isAdmin = user.role === "SUPER_ADMIN";
+  type NavItem = { label: string; href: string; icon: typeof LayoutDashboard; visible: boolean; soon?: boolean };
+  const navSections: { title: string | null; items: NavItem[] }[] = [
+    { title: null, items: [{ label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard, visible: true }] },
     {
-      label: "Dashboard",
-      href: "/admin/dashboard",
-      icon: LayoutDashboard,
-      visible: true,
+      title: "Sales",
+      items: [
+        { label: "Clients", href: "/admin/clients", icon: Contact, visible: true },
+        { label: "Enquiries", href: "/admin/enquiries", icon: Users, visible: true },
+        { label: "Quotations", href: "/admin/quotations", icon: FileSpreadsheet, visible: true },
+        { label: "Sales Orders", href: "/admin/orders", icon: FileCheck2, visible: true },
+        { label: "Tax Invoices", href: "/admin/invoices", icon: Receipt, visible: can("/admin/invoices") },
+        { label: "Payments Received", href: "/admin/payments", icon: Wallet, visible: can("/admin/payments") },
+      ],
     },
     {
-      label: "Clients Directory",
-      href: "/admin/clients",
-      icon: Contact,
-      visible: true,
+      title: "Purchases",
+      items: [
+        { label: "Purchase Orders", href: "/admin/purchases/orders", icon: ClipboardList, visible: true },
+        { label: "Bills", href: "/admin/purchases/bills", icon: ShoppingCart, visible: true },
+        { label: "Vendor Payments", href: "/admin/purchases/payments", icon: Banknote, visible: can("/admin/purchases/payments") },
+        { label: "Vendors", href: "/admin/purchases/vendors", icon: Truck, visible: can("/admin/purchases/vendors") },
+      ],
     },
     {
-      label: "Trade Network & Rolodex",
-      href: "/admin/network",
-      icon: BookUser,
-      visible: true,
+      title: "Accounts",
+      items: [{ label: "GST", href: "/admin/gst", icon: Calculator, visible: can("/admin/gst") }],
     },
     {
-      label: "Enquiries & Leads",
-      href: "/admin/enquiries",
-      icon: Users,
-      visible: true,
+      title: "Contacts",
+      items: [{ label: "Contacts Book", href: "/admin/contacts", icon: BookUser, visible: true }],
     },
     {
-      label: "Quotations & Revisions",
-      href: "/admin/quotations",
-      icon: FileSpreadsheet,
-      visible: true,
-    },
-    {
-      label: "Sales Orders",
-      href: "/admin/orders",
-      icon: FileCheck2,
-      visible: true,
-    },
-    {
-      label: "Sales Invoices & Billing",
-      href: "/admin/invoices",
-      icon: Receipt,
-      visible: canAccessPath(user.role, "/admin/invoices"),
-    },
-    {
-      label: "Payments",
-      href: "/admin/payments",
-      icon: Wallet,
-      visible: canAccessPath(user.role, "/admin/payments"),
-    },
-    {
-      label: "Monthly GST Engine",
-      href: "/admin/gst",
-      icon: Calculator,
-      visible: canAccessPath(user.role, "/admin/gst"),
-    },
-    {
-      label: "Laptop DB Backup",
-      href: "/admin/backups",
-      icon: Database,
-      visible: user.role === "SUPER_ADMIN",
-    },
-    {
-      label: "Team & Staff",
-      href: "/admin/users",
-      icon: ShieldCheck,
-      visible: user.role === "SUPER_ADMIN",
-    },
-    {
-      label: "Company Settings",
-      href: "/admin/settings",
-      icon: Settings,
-      visible: user.role === "SUPER_ADMIN",
+      title: "Admin",
+      items: [
+        { label: "Company Settings", href: "/admin/settings", icon: Settings, visible: isAdmin },
+        { label: "Team & Staff", href: "/admin/users", icon: ShieldCheck, visible: isAdmin },
+        { label: "Database Backup", href: "/admin/backups", icon: Database, visible: isAdmin },
+      ],
     },
   ];
 
@@ -235,29 +207,46 @@ export default function AdminShell({ user, children }: AdminShellProps) {
         </div>
 
         {/* Navigation Links - min-h-0 allows proper scrolling without cutting off bottom links */}
-        <nav className="flex-1 min-h-0 px-3 py-2 space-y-1 overflow-y-auto">
-          {navItems
-            .filter((item) => item.visible)
-            .map((item) => {
-              const Icon = item.icon;
-              const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
-                    isActive
-                      ? "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-extrabold shadow-md shadow-amber-500/25"
-                      : "text-slate-300 hover:text-white hover:bg-slate-800/60"
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
+        <nav className="flex-1 min-h-0 px-3 py-2 overflow-y-auto">
+          {navSections.map((sec) => {
+            const items = sec.items.filter((i) => i.visible);
+            if (!items.length) return null;
+            return (
+              <div key={sec.title || "top"} className={sec.title ? "pt-3" : ""}>
+                {sec.title && <div className="px-3.5 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-slate-500">{sec.title}</div>}
+                <div className="space-y-0.5">
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    if (item.soon) {
+                      return (
+                        <div key={item.href} className="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 cursor-default">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span>{item.label}</span>
+                          <span className="ml-auto text-[9px] uppercase tracking-wider">Coming</span>
+                        </div>
+                      );
+                    }
+                    const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
+                          isActive
+                            ? "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-extrabold shadow-md shadow-amber-500/25"
+                            : "text-slate-300 hover:text-white hover:bg-slate-800/60"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </nav>
 
         {/* Sidebar Footer */}
