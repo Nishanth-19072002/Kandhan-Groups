@@ -101,40 +101,91 @@ export async function deleteContact(user: AuthUser, id: string) {
   return { success: true };
 }
 
+/** Edit distance between two words (Damerau–Levenshtein: a swapped pair of letters counts as one mistake). */
+function editDistance(a: string, b: string) {
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  return d[a.length][b.length];
+}
+
 /**
- * Search: every word must match somewhere — name, shop, phone, area, GSTIN, a tag or any note.
- * `tag` narrows to contacts carrying that tag. Inactive contacts only when asked.
+ * How well one typed word matches a contact's text: 3 = found as typed, 1 = close spelling (typo), 0 = no.
+ * Short words (≤ 3 letters, numbers) must match exactly; longer ones allow 1 mistake, 7+ letters allow 2.
+ */
+function wordScore(word: string, text: string, tokens: string[]) {
+  if (text.includes(word)) return 3;
+  if (word.length <= 3 || /^\d+$/.test(word)) return 0;
+  const allow = word.length >= 7 ? 2 : 1;
+  for (const t of tokens) {
+    if (Math.abs(t.length - word.length) > allow + 3) continue;
+    if (editDistance(word, t) <= allow) return 1;
+    // typed the start of a word, with a typo ("plumb" ~ "plumbar")
+    if (t.length > word.length && editDistance(word, t.slice(0, word.length)) <= (word.length >= 6 ? 1 : 0)) return 1;
+  }
+  return 0;
+}
+
+/**
+ * Search: every word must match somewhere — name, shop, phone, area, GSTIN, a tag or any note —
+ * as typed or with a small spelling mistake. `tag` narrows to contacts carrying that tag. Inactive only when asked.
  */
 export async function listContacts(opts: { q?: string | null; tag?: string | null; inactive?: boolean }) {
   const words = (opts.q || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   const conds = [sql`1 = 1`];
   if (!opts.inactive) conds.push(sql`coalesce(c.is_active, 1) = 1`);
   if (opts.tag) conds.push(sql`EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = c.id AND t.name = ${tagName(opts.tag)})`);
-  for (const w of words) {
-    const like = `%${w.replace(/[%_]/g, "")}%`;
-    conds.push(sql`(
-      lower(coalesce(c.contact_person, '') || ' ' || coalesce(c.firm_name, '') || ' ' || c.phone || ' ' || coalesce(c.alternate_phone, '') || ' ' || coalesce(c.city, '') || ' ' || coalesce(c.full_address, '') || ' ' || coalesce(c.gstin, '')) LIKE ${like}
-      OR EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = c.id AND t.name LIKE ${like})
-      OR EXISTS (SELECT 1 FROM contact_notes n WHERE n.contact_id = c.id AND lower(n.note) LIKE ${like})
-    )`);
-  }
-  const rows = await db.all<Record<string, unknown>>(sql`
+  type Row = {
+    id: string; firmName: string | null; contactPerson: string; phone: string; alternatePhone: string | null; email: string | null;
+    city: string | null; fullAddress: string | null; gstin: string | null; isActive: number; updatedAt: string | null;
+    tagList: string | null; lastNote: string | null; lastNoteOn: string | null; noteCount: number; notesText: string | null;
+  };
+  const rows = await db.all<Row>(sql`
     SELECT c.id, c.firm_name AS firmName, c.contact_person AS contactPerson, c.phone, c.alternate_phone AS alternatePhone, c.email,
            c.city, c.full_address AS fullAddress, c.gstin, coalesce(c.is_active, 1) AS isActive, c.updated_at AS updatedAt,
            (SELECT group_concat(t.name, '|') FROM (SELECT t.name FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = c.id ORDER BY t.name) t) AS tagList,
            (SELECT n.note FROM contact_notes n WHERE n.contact_id = c.id ORDER BY n.noted_on DESC, n.created_at DESC LIMIT 1) AS lastNote,
            (SELECT n.noted_on FROM contact_notes n WHERE n.contact_id = c.id ORDER BY n.noted_on DESC, n.created_at DESC LIMIT 1) AS lastNoteOn,
-           (SELECT count(*) FROM contact_notes n WHERE n.contact_id = c.id) AS noteCount
+           (SELECT count(*) FROM contact_notes n WHERE n.contact_id = c.id) AS noteCount,
+           ${words.length ? sql`(SELECT group_concat(n.note, ' ') FROM contact_notes n WHERE n.contact_id = c.id)` : sql`NULL`} AS notesText
       FROM network_contacts c
      WHERE ${sql.join(conds, sql` AND `)}
-     ORDER BY coalesce(lastNoteOn, substr(c.updated_at, 1, 10), '') DESC, lower(coalesce(c.firm_name, c.contact_person))
-     LIMIT 500`);
-  return rows.map(({ tagList, ...r }) => ({
-    ...r,
-    isActive: Number(r.isActive) === 1,
-    noteCount: Number(r.noteCount),
-    tags: tagList ? String(tagList).split("|") : [],
+     ORDER BY coalesce(lastNoteOn, substr(c.updated_at, 1, 10), '') DESC, lower(coalesce(c.firm_name, c.contact_person))`);
+
+  const list = rows.map(({ tagList, notesText, ...r }) => ({
+    contact: { ...r, isActive: Number(r.isActive) === 1, noteCount: Number(r.noteCount), tags: tagList ? String(tagList).split("|") : [] },
+    notesText: String(notesText || ""),
   }));
+  if (!words.length) return list.slice(0, 500).map((x) => x.contact);
+
+  const scored = [];
+  for (const { contact: c, notesText } of list) {
+    const text = [c.contactPerson, c.firmName, c.phone, c.alternatePhone, c.city, c.fullAddress, c.gstin, c.tags.join(" "), notesText]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    // words in English letters, digits or Tamil script
+    const tokens = [...new Set(text.split(/[^a-z0-9஀-௿]+/).filter((t) => t.length > 2))];
+    let score = 0;
+    let all = true;
+    for (const w of words) {
+      const s = wordScore(w, text, tokens);
+      if (!s) {
+        all = false;
+        break;
+      }
+      score += s;
+    }
+    if (all) scored.push({ c, score });
+  }
+  // Exact matches before typo matches; otherwise keep the recent-first order
+  scored.sort((x, y) => y.score - x.score);
+  return scored.slice(0, 500).map((x) => x.c);
 }
 
 /** All tags (created ones too, even before anyone uses them), most used first. */

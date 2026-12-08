@@ -8,6 +8,7 @@ export interface LoadedSalesOrder {
   id: string;
   orderNumber: string;
   confirmedOn: string;
+  orderConfirmedAt: string | null;
   clientPoReference: string | null;
   quotationId: string;
   quoteNumber: string;
@@ -38,6 +39,7 @@ export function useSalesOrder(id: string) {
         id: o.id,
         orderNumber: o.orderNumber,
         confirmedOn: o.confirmedOn,
+        orderConfirmedAt: o.orderConfirmedAt || null,
         clientPoReference: o.clientPoReference,
         quotationId: o.quotationId,
         quoteNumber: o.quoteNumber,

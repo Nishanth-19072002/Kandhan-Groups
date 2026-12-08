@@ -4,6 +4,7 @@ import { attachments } from "@/lib/db/schema";
 import { ApiError, badRequest, handler, parseBody } from "@/lib/server/api";
 import { can } from "@/lib/permissions";
 import {
+  assertFileAccess,
   ALLOWED_MIME,
   assertTarget,
   attachmentTargetSchema,
@@ -23,7 +24,7 @@ export const GET = handler({}, async ({ req, user }) => {
     entityType: sp.get("entityType"),
     entityId: sp.get("entityId"),
   });
-  if ((entityType === "INVOICE" || entityType === "PAYMENT" || entityType === "VENDOR_PAYMENT") && !can(user.role, "invoices.write")) throw new ApiError(403, "Not allowed");
+  await assertFileAccess(db, user, entityType, entityId);
   let storage: "BLOB" | "LOCAL" | "NONE" = "NONE";
   try {
     storage = storageMode();

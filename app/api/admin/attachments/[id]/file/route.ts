@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
 import { ApiError, handler } from "@/lib/server/api";
 import { can } from "@/lib/permissions";
-import { getAttachmentRow } from "@/lib/server/services/attachments";
+import { assertFileAccess, getAttachmentRow } from "@/lib/server/services/attachments";
 
 export const runtime = "nodejs";
 
 /** Streams a file to a logged-in user. Private blob URLs are never exposed to the browser. */
 export const GET = handler<{ id: string }>({}, async ({ req, user, params }) => {
   const a = await getAttachmentRow(params.id);
-  if (a.entityType === "INVOICE" && !can(user.role, "invoices.write")) throw new ApiError(403, "Not allowed");
+  await assertFileAccess(db, user, a.entityType, a.entityId);
   const download = new URL(req.url).searchParams.get("download") === "1";
   const disposition = `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(a.fileName)}`;
 

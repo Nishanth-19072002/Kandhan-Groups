@@ -21,6 +21,7 @@ export const PERMISSIONS = {
   "payments.write": FINANCE,
   "purchases.verify": FINANCE,
   "purchases.cancel": FINANCE,
+  "siteExpenses.manage": FINANCE,
   "banks.write": ADMIN_ONLY,
   "gst.access": FINANCE,
   "settings.access": ADMIN_ONLY,

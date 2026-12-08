@@ -16,6 +16,7 @@ import {
   purchaseOrders,
   purchaseBills,
   vendorPayments,
+  siteExpenseEntries,
 } from "@/lib/db/schema";
 import { ApiError, badRequest, newId, notFound, type AuthUser } from "@/lib/server/api";
 import { can } from "@/lib/permissions";
@@ -70,13 +71,27 @@ const ENTITY_TABLE = {
   PURCHASE_ORDER: purchaseOrders,
   PURCHASE_BILL: purchaseBills,
   VENDOR_PAYMENT: vendorPayments,
+  SITE_EXPENSE: siteExpenseEntries,
 } as const;
 
 /** The document must exist, and finance-only documents need a finance role. */
-export async function assertTarget(tx: DbOrTx, user: AuthUser, entityType: EntityType, entityId: string) {
-  if ((entityType === "INVOICE" || entityType === "PAYMENT" || entityType === "VENDOR_PAYMENT") && !can(user.role, "invoices.write")) {
-    throw new ApiError(403, "Only Super Admin or Accountant can manage invoice files.");
+/**
+ * Who may see / add files on a document: invoice & payment files are for accounts only;
+ * site-expense proofs are for accounts and the person whose wallet the entry is in.
+ */
+export async function assertFileAccess(tx: DbOrTx, user: AuthUser, entityType: string, entityId: string) {
+  const finance = can(user.role, "invoices.write");
+  if ((entityType === "INVOICE" || entityType === "PAYMENT" || entityType === "VENDOR_PAYMENT") && !finance) {
+    throw new ApiError(403, "Only Super Admin or Accountant can manage these files.");
   }
+  if (entityType === "SITE_EXPENSE" && !finance) {
+    const [e] = await tx.select({ userId: siteExpenseEntries.userId }).from(siteExpenseEntries).where(eq(siteExpenseEntries.id, entityId));
+    if (e && e.userId !== user.id) throw new ApiError(403, "You can only see proofs of your own entries.");
+  }
+}
+
+export async function assertTarget(tx: DbOrTx, user: AuthUser, entityType: EntityType, entityId: string) {
+  await assertFileAccess(tx, user, entityType, entityId);
   const table = ENTITY_TABLE[entityType];
   const [row] = await tx.select({ id: table.id }).from(table).where(eq(table.id, entityId));
   if (!row) throw notFound(entityType.toLowerCase().replace("_", " "));

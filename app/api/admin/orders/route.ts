@@ -21,6 +21,7 @@ export async function GET() {
         orderValue: sql<number>`(SELECT r.grand_total FROM quotation_revisions r WHERE r.id = ${orderConfirmations.confirmedRevisionId})`,
         bankAccountId: orderConfirmations.bankAccountId,
         confirmedOn: orderConfirmations.confirmedOn,
+        orderConfirmedAt: orderConfirmations.orderConfirmedAt,
         status: orderConfirmations.status,
         createdAt: orderConfirmations.createdAt,
         clientId: clients.id,

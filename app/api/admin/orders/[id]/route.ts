@@ -36,6 +36,7 @@ export async function GET(
         orderNumber: orderConfirmations.orderNumber,
         clientPoReference: orderConfirmations.clientPoReference,
         confirmedOn: orderConfirmations.confirmedOn,
+        orderConfirmedAt: orderConfirmations.orderConfirmedAt,
         bankAccountId: orderConfirmations.bankAccountId,
         status: orderConfirmations.status,
         createdAt: orderConfirmations.createdAt,

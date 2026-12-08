@@ -37,7 +37,7 @@ export default function SiteCosts({ orderId }: { orderId: string }) {
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {stat("Order value", d.contractTaxable)}
-        {stat("Purchase cost", d.cost, "text-rose-700")}
+        {stat("Site cost", d.cost, "text-rose-700")}
         {stat("Expected margin", d.expectedMargin, d.expectedMargin < 0 ? "text-rose-700" : "text-emerald-700")}
         {stat("Due to vendors", d.dueToVendors, d.dueToVendors > 0 ? "text-amber-700" : "text-slate-900")}
       </div>
@@ -59,7 +59,9 @@ export default function SiteCosts({ orderId }: { orderId: string }) {
       ) : (
         <p className="text-sm text-slate-400">No bills tagged to this site yet.</p>
       )}
-      <p className="text-[11px] text-slate-500">Bills with claimable GST count without GST; others (labour, no-GST bills) count in full.</p>
+      <p className="text-[11px] text-slate-500">
+        Site cost = purchase bills{d.siteExpenses ? ` + ₹${inr(d.siteExpenses)} site expenses` : ""}. Bills with claimable GST count without GST; others count in full.
+      </p>
     </div>
   );
 }

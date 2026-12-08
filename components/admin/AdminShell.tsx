@@ -15,6 +15,8 @@ import {
   Receipt,
   Wallet,
   ShoppingCart,
+  HardHat,
+  BadgeCheck,
   ClipboardList,
   Banknote,
   Truck,
@@ -95,6 +97,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
         { label: "Enquiries", href: "/admin/enquiries", icon: Users, visible: true },
         { label: "Quotations", href: "/admin/quotations", icon: FileSpreadsheet, visible: true },
         { label: "Sales Orders", href: "/admin/orders", icon: FileCheck2, visible: true },
+        { label: "Confirmed Orders", href: "/admin/orders/confirmed", icon: BadgeCheck, visible: true },
         { label: "Tax Invoices", href: "/admin/invoices", icon: Receipt, visible: can("/admin/invoices") },
         { label: "Payments Received", href: "/admin/payments", icon: Wallet, visible: can("/admin/payments") },
       ],
@@ -106,6 +109,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
         { label: "Bills", href: "/admin/purchases/bills", icon: ShoppingCart, visible: true },
         { label: "Vendor Payments", href: "/admin/purchases/payments", icon: Banknote, visible: can("/admin/purchases/payments") },
         { label: "Vendors", href: "/admin/purchases/vendors", icon: Truck, visible: can("/admin/purchases/vendors") },
+        { label: "Site Expenses", href: "/admin/site-expenses", icon: HardHat, visible: true },
       ],
     },
     {
@@ -125,6 +129,11 @@ export default function AdminShell({ user, children }: AdminShellProps) {
       ],
     },
   ];
+  // Highlight the most specific menu item (e.g. Confirmed Orders, not Sales Orders, on /admin/orders/confirmed)
+  const activeHref = navSections
+    .flatMap((sec) => sec.items)
+    .filter((i) => !i.soon && (pathname === i.href || pathname.startsWith(i.href + "/")))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   return (
     <div className="h-screen w-full overflow-hidden bg-[#0B192C] text-slate-900 flex flex-col md:flex-row">
@@ -226,7 +235,7 @@ export default function AdminShell({ user, children }: AdminShellProps) {
                         </div>
                       );
                     }
-                    const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+                    const isActive = item.href === activeHref;
                     return (
                       <Link
                         key={item.href}

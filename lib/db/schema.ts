@@ -145,6 +145,9 @@ export const orderConfirmations = sqliteTable("order_confirmations", {
   confirmedOn: text("confirmed_on").notNull(), // date of confirmation
   clientPoReference: text("client_po_reference"),
   bankAccountId: text("bank_account_id"),
+  // Second step after the sales order is made: the order is confirmed (date + who). Empty = not yet confirmed.
+  orderConfirmedAt: text("order_confirmed_at"),
+  orderConfirmedByUserId: text("order_confirmed_by_user_id").references(() => users.id),
   // Items, value, GST and terms are the confirmed version's (confirmedRevisionId) — never stored twice
   status: text("status", {
     enum: ["ACTIVE", "IN_PROGRESS", "COMPLETED", "ON_HOLD"],
@@ -452,6 +455,50 @@ export const vendorPaymentAllocations = sqliteTable("vendor_payment_allocations"
   amount: real("amount").notNull(),
 }, (t) => [index("idx_vpa_payment").on(t.vendorPaymentId), index("idx_vpa_bill").on(t.purchaseBillId)]);
 
+// 27. Site Expenses — a site (optionally a sales order), the people assigned to it, and one ledger:
+//     ADVANCE (we give cash) · EXPENSE (they spend, with proof) · SETTLEMENT (we pay them what they spent from
+//     their own pocket) · RETURN (they give back unused cash). Balance per person = advances + settlements
+//     − expenses − returns (rejected entries excluded): + = cash with them, − = we owe them.
+export const expenseSites = sqliteTable("expense_sites", {
+  id: text("id").primaryKey(),
+  siteCode: text("site_code").notNull().unique(), // KG/ST/26-27/001
+  name: text("name").notNull(),
+  location: text("location"),
+  orderConfirmationId: text("order_confirmation_id").references(() => orderConfirmations.id),
+  notes: text("notes"),
+  status: text("status", { enum: ["ACTIVE", "CLOSED"] }).notNull().default("ACTIVE"),
+  createdByUserId: text("created_by_user_id").references(() => users.id),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+  closedAt: text("closed_at"),
+}, (t) => [index("idx_expense_sites_order").on(t.orderConfirmationId)]);
+
+export const expenseSiteMembers = sqliteTable("expense_site_members", {
+  siteId: text("site_id").notNull().references(() => expenseSites.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id),
+  addedAt: text("added_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [index("idx_expense_members_user").on(t.userId)]);
+
+export const siteExpenseEntries = sqliteTable("site_expense_entries", {
+  id: text("id").primaryKey(),
+  voucherNumber: text("voucher_number").notNull().unique(), // KG/SE/26-27/001
+  siteId: text("site_id").notNull().references(() => expenseSites.id),
+  userId: text("user_id").notNull().references(() => users.id), // whose wallet
+  entryType: text("entry_type", { enum: ["ADVANCE", "EXPENSE", "SETTLEMENT", "RETURN"] }).notNull(),
+  amount: real("amount").notNull(),
+  entryDate: text("entry_date").notNull(),
+  description: text("description").notNull(),
+  category: text("category"), // free text: cement, transport, food, labour…
+  paymentMode: text("payment_mode"), // advances / settlements / returns: CASH, UPI, NEFT_RTGS, CHEQUE
+  referenceNumber: text("reference_number"),
+  status: text("status", { enum: ["ACTIVE", "REJECTED"] }).notNull().default("ACTIVE"),
+  verified: integer("verified", { mode: "boolean" }).notNull().default(false),
+  verifiedByUserId: text("verified_by_user_id").references(() => users.id),
+  verifiedAt: text("verified_at"),
+  rejectReason: text("reject_reason"),
+  createdByUserId: text("created_by_user_id").references(() => users.id),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [index("idx_site_entries_site").on(t.siteId), index("idx_site_entries_user").on(t.userId), index("idx_site_entries_date").on(t.entryDate)]);
+
 // 25. Document number counters (one row per series + financial year, e.g. "INV:26-27")
 export const documentSequences = sqliteTable("document_sequences", {
   key: text("key").primaryKey(),
@@ -460,7 +507,7 @@ export const documentSequences = sqliteTable("document_sequences", {
 
 // 26. Attachments — ONE table for every file on every document (client PO, contract,
 //     drawings, site photos, vendor bills, payment proofs). Linked by entity type + id.
-export const ATTACHMENT_ENTITIES = ["CLIENT", "ENQUIRY", "QUOTATION", "ORDER", "INVOICE", "PAYMENT", "PURCHASE_ORDER", "PURCHASE_BILL", "VENDOR_PAYMENT"] as const;
+export const ATTACHMENT_ENTITIES = ["CLIENT", "ENQUIRY", "QUOTATION", "ORDER", "INVOICE", "PAYMENT", "PURCHASE_ORDER", "PURCHASE_BILL", "VENDOR_PAYMENT", "SITE_EXPENSE"] as const;
 export const ATTACHMENT_KINDS = ["CLIENT_PO", "CONTRACT", "DRAWING", "SITE_PHOTO", "BILL", "PAYMENT_PROOF", "OTHER"] as const;
 export const attachments = sqliteTable("attachments", {
   id: text("id").primaryKey(),

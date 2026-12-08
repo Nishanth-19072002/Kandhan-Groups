@@ -16,6 +16,7 @@ import { ApiError, badRequest, newId, notFound, nowIso, type AuthUser } from "@/
 import { getCompany } from "@/lib/server/company";
 import { deleteAttachmentsFor, deleteStoredFile } from "@/lib/server/services/attachments";
 import { assertGstMonthOpen } from "@/lib/server/services/invoices";
+import { siteExpenseCosts } from "@/lib/server/services/siteExpenses";
 import { nextDocumentNumber, type DbOrTx, type Tx } from "@/lib/server/sequences";
 import { resolveInterState } from "@/lib/tax";
 import { can } from "@/lib/permissions";
@@ -657,7 +658,7 @@ export async function getPO(id: string) {
  * bills without claimable GST count at their full amount.
  */
 export async function siteCosts(orderIds: string[]) {
-  if (!orderIds.length) return new Map<string, { cost: number; billed: number; paid: number; bills: number }>();
+  if (!orderIds.length) return new Map<string, { cost: number; billed: number; paid: number; bills: number; siteExpenses: number }>();
   const rows = await db.all<{ order_id: string; cost: number; billed: number; paid: number; bills: number }>(sql`
     SELECT b.order_confirmation_id AS order_id,
            round(sum(CASE WHEN b.has_gst = 1 AND b.itc_eligible = 1 AND b.vendor_gstin IS NOT NULL THEN b.taxable_value ELSE b.total_amount END), 2) AS cost,
@@ -667,7 +668,14 @@ export async function siteCosts(orderIds: string[]) {
       FROM purchase_bills b
      WHERE b.status <> 'CANCELLED' AND b.order_confirmation_id IN (${sql.join(orderIds.map((i) => sql`${i}`), sql`, `)})
      GROUP BY b.order_confirmation_id`);
-  return new Map(rows.map((r) => [r.order_id, { cost: Number(r.cost), billed: Number(r.billed), paid: Number(r.paid), bills: Number(r.bills) }]));
+  const map = new Map(rows.map((r) => [r.order_id, { cost: Number(r.cost), billed: Number(r.billed), paid: Number(r.paid), bills: Number(r.bills), siteExpenses: 0 }]));
+  // Site Expenses recorded on sites linked to these orders are site cost too
+  const exp = await siteExpenseCosts(orderIds);
+  for (const [orderId, spent] of exp) {
+    const c = map.get(orderId) || { cost: 0, billed: 0, paid: 0, bills: 0, siteExpenses: 0 };
+    map.set(orderId, { ...c, cost: R(P(c.cost) + P(spent)), siteExpenses: spent });
+  }
+  return map;
 }
 
 // ─────────────────────────── GST input credit ───────────────────────────
@@ -726,7 +734,7 @@ export async function siteCostReport(orderId: string) {
     .from(purchaseBills)
     .where(and(eq(purchaseBills.orderConfirmationId, orderId), ne(purchaseBills.status, "CANCELLED")))
     .orderBy(desc(purchaseBills.billDate));
-  const c = (await siteCosts([orderId])).get(orderId) || { cost: 0, billed: 0, paid: 0, bills: 0 };
+  const c = (await siteCosts([orderId])).get(orderId) || { cost: 0, billed: 0, paid: 0, bills: 0, siteExpenses: 0 };
   const contract = Number(o.contract_taxable);
   const invoiced = Number(o.invoiced_taxable);
   return {
@@ -734,6 +742,7 @@ export async function siteCostReport(orderId: string) {
     contractTaxable: contract,
     invoicedTaxable: invoiced,
     cost: c.cost,
+    siteExpenses: c.siteExpenses,
     billed: c.billed,
     paidToVendors: c.paid,
     dueToVendors: R(P(c.billed) - P(c.paid)),
